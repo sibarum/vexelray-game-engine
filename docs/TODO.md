@@ -12,7 +12,12 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       collections, not a `float[]` or a `ByteBuffer`. A mesh or texture loaded by a job cannot reach the world as a
       message. Needs a deeply immutable bulk type, or a handle the processor treats as shareable as it does a feed.
       Argue it in vexelray-framework before game-scene's loading step (architecture.md, *Progressive loading*).
+      Under vexelray-runtime the rule for a daemon's payload is intrabuf instead: `byte[]` is carried but aliases in
+      the reader, and intrabuf's bundles (`docs/bundle-format.md`, motivated by a world keyframe) are where a snapshot
+      or a mesh would go, though their binary body and shared blobs are proposals. Argue it in whichever the world
+      lands on (architecture.md, open question 11), or in both.
 - [ ] **One world lane is one core** (T1.1). Parallel systems on the CPU are a framework design change, or regions as
-      lanes whose count is fixed at compile time (architecture.md, open question 8).
+      lanes whose count is fixed at compile time (architecture.md, open question 8). vexelray-runtime does not change
+      this: many daemon threads are allowed (its Q17), but their count is fixed at compile time too.
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
       this repo's fractal CPU twin. One contract, one owner (open question 5).

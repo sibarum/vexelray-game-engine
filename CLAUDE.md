@@ -28,6 +28,7 @@ modifiable:
 | **vexelray-fields** | `vexelray-fields-fractal`: fractal coverage, `Lod`, `Footprint` |
 | **vexelray-gui** | `TechniqueView` and `TechniquePane`, the device feed (`docs/plans/device-feed.md`), the overlay's widgets |
 | **vexelray-framework** | The annotation processor and its rules: `docs/threading.md` (T1 to T7), `docs/components.md` |
+| **vexelray-runtime** | The framework's runtime model for any binary: `@Daemon`, lifecycle hooks, named job lanes, the headless host, bindings (`docs/plans/`); the framework is to become its GUI profile. How it meets this repo: architecture.md, *The runtime underneath* |
 | **kronometer** | The clocks: fixed and dynamic rates, `Dilated`, tempos |
 | **vexelray-sim-physics** | The simulations a world will couple to; its TODO's static SDF geometry is this repo's fractal twin |
 

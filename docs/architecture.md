@@ -1,6 +1,7 @@
 # Architecture
 
-Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded). The modules exist and are empty. This is the plan for what goes in them, in what
+Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded) and 2026-11-23 (*The
+runtime underneath*). The modules exist and are empty. This is the plan for what goes in them, in what
 order, and what each needs from the rest of the stack. Nothing here is decided until it is built or ruled; the open
 questions are at the end.
 
@@ -239,13 +240,61 @@ They are a kronometer driven by the world's step, `Kron.driven()`, private to th
 **Input** in the pane is the GUI's (`Seams`); in a window of its own it is still the GUI's under plan (1). Controllers
 come through tactroller.
 
+## The runtime underneath (vexelray-runtime)
+
+`vexelray-runtime` (`docs/plans/clean-slate.md` there) is the framework's runtime model written for any jar or native
+binary: daemons as its unit, lifecycle hooks, named job lanes, a headless host. `vexelray-framework` is to become its
+GUI profile, in a migration that has its own plan, not yet written (clean-slate §4.2). As of 2026-11-23 R3 and R4 are
+built, and bindings B0 and B1.
+
+**What it means for the hosts: nothing yet.** `@Draw`, `TechniquePane` and the frame stay `vexelray-framework`'s until
+that migration, so game-pane and game-window are written against the framework as planned above, and move with every
+other consumer when it moves (this repo is on its list of consumers).
+
+**What it means for the world: a lot, and the two plans agree on the principle.** The runtime refuses keyed or dynamic
+daemons (its non-goals): the parts are fixed at compile time and what varies is messages or more runtimes. That is
+*What is declared, and what is loaded* reached from the other side.
+
+| This plan | The runtime | Status there |
+| --- | --- | --- |
+| Steps 1 and 7, judged headless | The headless host, and `-testing` (`Compilation`, `Golden`): a world can run as a real runtime in a test, and as a native binary with no reachability config | Built (R3, R4) |
+| Loading is a `@Job` | `@Job(lane = ...)`: disk, decode and baking each on a named job lane | Built (R4) |
+| A wedged world is reported by name | The watchdog's per-daemon `stall` and `busy` timeouts | Built (R4) |
+| The world opens and saves around its life | `@Started`, `@Stopping`, `@Stopped`, and an orderly close on a signal | Built (R4) |
+| A snapshot on a state topic, read by the view | `Owned<Snapshot>` and `Live<Snapshot>`; HUD values as `@Derive` over the snapshot and settings | B0 runs from hand-written wirings; generation is B2 |
+| The view blends snapshots by the clock's phase | `Timed<T>`: a bound value handed to a kronometer `Cell` | B3, after the GUI profile |
+| A dedicated server | A headless runtime of the world | Built, as a host |
+| One world in both hosts, single-player or served | Runtimes spawning runtimes, linked over elektro-Q (clean-slate §2.6) | R5, not built |
+
+Where they rub:
+
+- **A world as a `@Daemon` speaks intrabuf.** Every daemon payload is an `@IntrabufMessage` record, and a request
+  carries a deadline and an idempotency key (clean-slate §2.5); the clusters plan proposes holding that at every
+  runtime boundary, even an in-process one. Input and *a region is loaded* are small; a snapshot of thousands of
+  entities is not. A world as a `@Component` on a `world` lane escapes the rule but runs in the logic tick, and
+  whether a component is a daemon sharing the tick is the runtime's Q15, open. Open question 11.
+- **A daemon's frame is not a fixed step.** `Pacing` is a gap after each batch (30 Hz headless by default) measured
+  from the last batch's start, and a daemon with an empty mailbox parks. A 60 Hz fixed-step world still has its tick
+  arrive as a message from a kronometer rate, as *The world and its lanes* says. A shared frame clock (the runtime's
+  Q20, item 1) is not built, and whether a headless runtime has a `Kron` root is its BQ10. Open question 12.
+- **Bulk data becomes intrabuf's question.** Under the runtime a payload's rule is intrabuf, not T2.4. Intrabuf has
+  `byte[]`, whose arrays alias in a reader, and its bundles (`intrabuf/docs/bundle-format.md`) are designed for
+  exactly a world keyframe, but their binary body and shared blobs are proposals (docs/TODO.md).
+- **One world lane is still one core.** The runtime's answer to many of something is more runtimes, which fits
+  shards, not regions inside one step; a fixed set of region daemons is allowed (its Q17) but their count is still
+  the compile's (open question 8).
+
+So **game-core is written against kronometer and atchung only**, naming neither framework nor runtime types: its world
+is a plain object a test steps, and whichever part holds it (a framework `@Component`, a runtime `@Daemon`) is a thin
+adapter decided once questions 11 and 12 are.
+
 ## The order of work
 
 Each step ends in a test or a picture. The first two need no device.
 
 1. **game-core: a world that steps headless.** Entities as data made and destroyed while it runs, their events
    dispatched inside the step, the world lane on a fixed kronometer rate, snapshots published. A test steps it and
-   reads them.
+   reads them. No framework or runtime types in it (*The runtime underneath*).
 2. **game-shadelets: the 3D roles on the CPU.** Source, modifier, material, light, composite as vastir functions; one
    composition; the generated dispatcher; agreement of a sphere and a box on the CPU.
 3. **game-fractal: one fractal, both ways.** A Menger sponge and a Mandelbulb as sources, with step factors and an
@@ -288,3 +337,9 @@ Each step ends in a test or a picture. The first two need no device.
    shadelet at load, and a composition that changes as the game runs.
 10. **Clocks inside the world.** Whether a private, step-driven `Kron` on the world lane is within T3.2's reading, or
     the world keeps its own timer wheel and kronometer is only the framework's.
+11. **What part holds the world.** A framework `@Component` on a `world` lane (as planned), or a runtime `@Daemon`,
+    whose payloads are intrabuf records with deadlines and idempotency keys. Turns on the runtime's Q15 (components
+    under the daemon as the unit) and on what a snapshot costs as intrabuf.
+12. **Where the world's fixed rate comes from in a headless runtime.** A daemon's `Pacing` frame is a gap after a
+    batch, not a rate. A kronometer rate sending the step as a message needs a `Kron` somewhere: a headless root (the
+    runtime's BQ10), a shared frame clock (its Q20, item 1), or a `Kron` private to the world (question 10).
