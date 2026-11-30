@@ -1,7 +1,8 @@
 # Architecture
 
 Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded) and 2026-11-23 (*The
-runtime underneath*). The modules exist and are empty. This is the plan for what goes in them, in what
+runtime underneath*) and 2026-11-29 (step 1 built; the runtime's Q15 and BQ10 ruled). Step 1 is built in game-core;
+the other modules are empty. This is the plan for what goes in them, in what
 order, and what each needs from the rest of the stack. Nothing here is decided until it is built or ruled; the open
 questions are at the end.
 
@@ -272,11 +273,12 @@ Where they rub:
   carries a deadline and an idempotency key (clean-slate §2.5); the clusters plan proposes holding that at every
   runtime boundary, even an in-process one. Input and *a region is loaded* are small; a snapshot of thousands of
   entities is not. A world as a `@Component` on a `world` lane escapes the rule but runs in the logic tick, and
-  whether a component is a daemon sharing the tick is the runtime's Q15, open. Open question 11.
+  components stay a kind of their own beside the daemon (the runtime's Q15, ruled 2026-11-28). Open question 11.
 - **A daemon's frame is not a fixed step.** `Pacing` is a gap after each batch (30 Hz headless by default) measured
   from the last batch's start, and a daemon with an empty mailbox parks. A 60 Hz fixed-step world still has its tick
   arrive as a message from a kronometer rate, as *The world and its lanes* says. A shared frame clock (the runtime's
-  Q20, item 1) is not built, and whether a headless runtime has a `Kron` root is its BQ10. Open question 12.
+  Q20, item 1) is not built, and kronometer stays the GUI profile's until a headless runtime asks for it (its BQ10,
+  ruled 2026-11-29). Open question 12.
 - **Bulk data becomes intrabuf's question.** Under the runtime a payload's rule is intrabuf, not T2.4. Intrabuf has
   `byte[]`, whose arrays alias in a reader, and its bundles (`intrabuf/docs/bundle-format.md`) are designed for
   exactly a world keyframe, but their binary body and shared blobs are proposals (docs/TODO.md).
@@ -295,6 +297,10 @@ Each step ends in a test or a picture. The first two need no device.
 1. **game-core: a world that steps headless.** Entities as data made and destroyed while it runs, their events
    dispatched inside the step, the world lane on a fixed kronometer rate, snapshots published. A test steps it and
    reads them. No framework or runtime types in it (*The runtime underneath*).
+   **Built 2026-11-29**: `World` (entities as slots with generations, behaviours as data, a step of entity steps
+   then events in send order with a per-step limit, snapshots committed to an atchung `State`) and `WorldSteps` (a
+   fixed kronometer rate through a `Handoff`, run on the world's thread), held by `WorldTest` and `WorldStepsTest`.
+   What it found is in docs/TODO.md.
 2. **game-shadelets: the 3D roles on the CPU.** Source, modifier, material, light, composite as vastir functions; one
    composition; the generated dispatcher; agreement of a sphere and a box on the CPU.
 3. **game-fractal: one fractal, both ways.** A Menger sponge and a Mandelbulb as sources, with step factors and an
@@ -338,8 +344,10 @@ Each step ends in a test or a picture. The first two need no device.
 10. **Clocks inside the world.** Whether a private, step-driven `Kron` on the world lane is within T3.2's reading, or
     the world keeps its own timer wheel and kronometer is only the framework's.
 11. **What part holds the world.** A framework `@Component` on a `world` lane (as planned), or a runtime `@Daemon`,
-    whose payloads are intrabuf records with deadlines and idempotency keys. Turns on the runtime's Q15 (components
-    under the daemon as the unit) and on what a snapshot costs as intrabuf.
+    whose payloads are intrabuf records with deadlines and idempotency keys. The runtime ruled that components stay a
+    kind of their own (its Q15), so both are open to the world; it turns on what a snapshot costs as intrabuf.
 12. **Where the world's fixed rate comes from in a headless runtime.** A daemon's `Pacing` frame is a gap after a
-    batch, not a rate. A kronometer rate sending the step as a message needs a `Kron` somewhere: a headless root (the
-    runtime's BQ10), a shared frame clock (its Q20, item 1), or a `Kron` private to the world (question 10).
+    batch, not a rate. A kronometer rate sending the step as a message needs a `Kron` somewhere. The runtime ruled
+    that kronometer stays the GUI profile's until a headless runtime asks (its BQ10), so a headless world either asks
+    for a `Kron` root, shares a frame clock (its Q20, item 1, not built), or keeps a `Kron` private to the world
+    (question 10). `WorldSteps` takes any fixed `Rate`, so game-core does not have to choose.

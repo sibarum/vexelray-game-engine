@@ -19,5 +19,17 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **One world lane is one core** (T1.1). Parallel systems on the CPU are a framework design change, or regions as
       lanes whose count is fixed at compile time (architecture.md, open question 8). vexelray-runtime does not change
       this: many daemon threads are allowed (its Q17), but their count is fixed at compile time too.
+- [ ] **A world over budget bursts, it does not slow** (game-core, `WorldSteps`). It runs on kronometer's `Handoff`, so
+      every step due runs: a driven tick carries up to a second (`Driven.maxAdvance`), walked one grid line at a time,
+      and `maxCatchUp` never applies to it. A world whose steps cost more than its grid wants kronometer's `Dilated`,
+      which forgives owed steps and slows world time instead. Choose per world, or offer both, before a world has
+      steps that cost anything.
+- [ ] **An entity's state is trusted to be immutable** (game-core). `Snapshot` carries each state off the world's
+      thread as it is, and `World` cannot check that a state is deeply immutable. The framework's `Shareable` and the
+      runtime's copy check types at compile time; a world's states are `Object`, loaded at run time. Either states
+      become a declared, checked kind (a record family the processor sees), or the snapshot copies.
+- [ ] **A step allocates per entity** (game-core). Each behaviour call gets a fresh `Act`, and each snapshot a fresh
+      list of every entity. Right for step 1; measure before a scene of thousands, and look at a reused `Act` with a
+      call counter and a snapshot that shares unchanged runs.
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
       this repo's fractal CPU twin. One contract, one owner (open question 5).
