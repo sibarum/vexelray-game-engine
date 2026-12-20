@@ -1,7 +1,8 @@
 # Architecture
 
 Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded) and 2026-11-23 (*The
-runtime underneath*) and 2026-11-29 (step 1 built; the runtime's Q15 and BQ10 ruled). Step 1 is built in game-core;
+runtime underneath*) and 2026-11-29 (step 1 built; the runtime's Q15 and BQ10 ruled) and 2026-12-20 (*The engine's
+basics*). Step 1 is built in game-core;
 the other modules are empty. This is the plan for what goes in them, in what
 order, and what each needs from the rest of the stack. Nothing here is decided until it is built or ruled; the open
 questions are at the end.
@@ -20,6 +21,11 @@ The author's, 2026-11-15:
 - *Added 2026-11-16:* **a game is not shaped like a GUI application.** The framework wants every interactive part
   declared at compile time and listening by the first frame. A game wants the opposite for its content: scenes,
   progressive loading, things that appear and go while it runs.
+- *Added 2026-12-20:* **the basics an engine is expected to have** (*The engine's basics*): gamepads with button
+  prompts that follow the controller in hand, physically modelled 3D audio, entities as easy as a GameObject and as
+  fast as an ECS, instance batching in the uber shader, a world editor, opinionated transforms on rotors, animation and
+  armatures, a graphics pipeline the game can replace, and asset bundles with a scripting language that loads over a
+  network.
 
 ## Where this sits
 
@@ -41,9 +47,14 @@ Modules that will come, and are not made until there is code for them:
 
 | Later | What for |
 | --- | --- |
+| `vexelray-game-math` | Transforms: rotors and motors, exact icosian turns, the editor's snaps. Below game-core; no device (*Transforms*) |
 | `vexelray-game-physics` | The bridge to vexelray-sim-physics: bodies and fluids meeting the world's fields, fractals included (*Fractals*, the CPU twin) |
-| `vexelray-game-audio` | A mixer on vexelray-audio, its voices on the world's clock |
-| `vexelray-game-assets` | Fractals, meshes and materials as files: a record of parameters, not a bake |
+| `vexelray-game-audio` | Spatial audio: emitters, listeners, propagation through the world's fields and portals, reverb zones, the mixer and its DSP. The DSP is device-free; output is vexelray-audio (*Audio*) |
+| `vexelray-game-anim` | Armatures, clips, blending and skinning; poses on the CPU, skinning on the GPU (*Animation*) |
+| `vexelray-game-input` | Actions bound to devices, and the active device's family as a state the overlay's prompts read (*Gamepads*) |
+| `vexelray-game-assets` | Fractals, meshes, materials, armatures and scripts as files and bundles: a record of parameters, not a bake (*Assets and scripts*) |
+| `vexelray-game-script` | The scripting language: behaviours as data, loaded at run time, and the same over a network (*Assets and scripts*) |
+| `vexelray-game-editor` | The world editor, a vexelray-gui application on game-pane (*The editor*) |
 | `vexelray-game-demo` | The first game, in both hosts, behind a `demos` profile until it builds |
 
 ## What is declared, and what is loaded
@@ -290,6 +301,179 @@ So **game-core is written against kronometer and atchung only**, naming neither 
 is a plain object a test steps, and whichever part holds it (a framework `@Component`, a runtime `@Daemon`) is a thin
 adapter decided once questions 11 and 12 are.
 
+## The engine's basics
+
+The author's list, 2026-12-20, each placed in the layering above. Every one keeps the two rules that are the design:
+**what needs no device is tested without one**, and **the framework declares the machinery, the world holds the
+content**.
+
+### Entities: as easy as a GameObject, as fast as an ECS
+
+Step 1 built the easy half: an entity is a slot with one behaviour and one state, and a step calls each in turn. That is
+a GameObject, and it will not be fast at thousands: each state is an object somewhere on the heap, and each behaviour a
+virtual call per entity per step (docs/TODO.md, *A step allocates per entity*).
+
+The plan is **one model written two ways, the author's and the machine's**:
+
+- **The author writes an object.** A handle (`EntityId` as now) with named parts on it, `transform`, `body`, `sound`,
+  `script`, added and removed while it runs, and behaviours that read and write those parts. In a script or the editor
+  that is all there is.
+- **The world stores columns.** Entities with the same set of parts share a table (an archetype), one column per part,
+  and a part that is a record of numbers is stored as packed numbers, not objects. Adding a part moves the entity to
+  another table; the handle does not change (a slot and a generation, as now).
+- **A system is a behaviour over a query**: "every entity with a transform and a body", run over the columns in a
+  loop with no call per entity. The engine's own work (transforms, animation, audio emitters, culling) is written this
+  way. A game's behaviour may be written per entity, as in step 1, and runs as a system the world generates over the
+  entities that have it. So the easy form costs a call per entity only where a game chose it.
+- **Columns are what crosses.** A snapshot of a column is one immutable array, not a list of thousands of records,
+  which is what the bulk-data entry in docs/TODO.md asks for anyway, and what the GPU wants: transforms go to a device
+  feed as the column they already are (*Instance batching*).
+- **Parts are content, not machinery.** A part type is a record a game or a script declares, registered with the
+  world at load, never a framework `@Component`. The engine's own parts are declared in game-core; a script's are
+  loaded with it.
+
+This replaces step 1's `Object` state with parts, so it is the first thing done after step 2, before a world holds
+anything heavy. Systems running in parallel is still open question 8: columns make it possible, the lanes decide
+whether it is allowed.
+
+### Transforms (game-math)
+
+Opinionated, as asked: **no quaternions in the API, no Euler angles anywhere, no matrices as the stored form.**
+
+- **A rotation is a rotor**: the even part of the geometric algebra of space, a scalar and a bivector, applied as
+  `R v R̃`. It is the same four numbers a quaternion is, and that is said plainly so nobody expects it to be faster.
+  What it buys is the language: the bivector *is* the plane of the turn, the logarithm and the slerp read off it, and
+  the same algebra extends without a new type.
+- **A placement is a motor**: a rotor and a translation in projective geometric algebra (PGA), one object for a rigid
+  move, composed by the product and blended by its logarithm. That is what a bone, a camera and an entity's transform
+  are, and what dual quaternions would have been.
+- **Exact turns are icosians.** `cott-lean`'s `OrientationAlgebras` proves the icosian ring: Hamilton's algebra over
+  `ℤ[φ]`, every coordinate an integer pair `p + q·φ`, a turn that keeps its scale `N(Q)` instead of normalising it
+  (`turn_mul`, `turn_star_turn`, `IcosianRing.lean`). Those turns compose exactly, forever, with no drift. They are the
+  engine's **snaps**: the editor rotates by icosahedral, octahedral and tetrahedral steps that never accumulate error,
+  and a fractal's symmetry group (a kaleidoscopic IFS folds by exactly those groups) is written as icosians, so a
+  fold's planes are exact. Continuous turns are not icosians; a snap converts to a float rotor without loss of meaning,
+  a float rotor never converts back.
+- **On the GPU a motor is eight floats**, or a rotor and a vector, and a shadelet's domain operations take them as
+  they are. Matrices appear only at the edge where a technique asks for one (`ClipDepth`, a projection).
+- **Precision**: a placement is relative to its region's origin (open question 6), so floats are enough inside one.
+
+game-math sits **below game-core** and depends on nothing but the JDK, so its laws are property tests, and the exact
+ones can be checked against the Lean statements they come from.
+
+### Gamepads (tactroller, game-input)
+
+**tactroller has no gamepad today**: its API is pointer, keys and touchpad. So the device half is tactroller's to
+build, and the game half is here.
+
+- **In tactroller**: a `Gamepad` beside the pointer, polled per frame like the keys, with sticks, triggers, buttons and
+  rumble; each pad identified by vendor and product, and mapped to a **family** (Xbox, PlayStation, Nintendo, Steam,
+  generic). On Windows that is XInput or GameInput, on Linux evdev, on macOS GameController, each over Panama as
+  tactroller's other bindings are. Hot-plug is an event.
+- **In game-input**: the game declares **actions** ("jump", "interact"), not buttons, and a binding table maps each
+  action to a button per family, rebindable by the player. Whichever device was used last (a pad, or the keyboard and
+  mouse) is the **active family**, a state the overlay reads.
+- **Prompts follow the hand.** A prompt widget names an action; it draws the glyph of the button that action is bound
+  to on the active family. Pick up a different controller, or touch the mouse, and the state changes and every prompt
+  repaints that frame. That is the real-time swap, and it is an ordinary derived value in the overlay, nothing special.
+- **The art** is one glyph set per family, drawn on the design canvas like the rest of the suite's art and copied in as
+  vexelray-icons' copies are (docs/TODO.md: where the existing button icons live).
+
+Input ownership stays as *Two hosts* says: the overlay takes what it wants first, the game the rest, and a pad drives
+the overlay's menus through focus as the keyboard does.
+
+### Audio (game-audio)
+
+Inspired by Half-Life's room DSP, but modelled rather than chosen from a list. The split is the usual one here: **the
+DSP is pure and runs in a test; only the last step touches a device** (vexelray-audio's ring).
+
+- **Emitters and a listener are parts** of entities, so they move with the world and are read off its snapshot.
+- **Propagation asks the world's fields.** The CPU twin that answers collision answers "what is between this sound
+  and the ear": a direct path marched through the field, occluders found, and paths through **portals**, which
+  game-scene already cuts the world into. A closed door is a portal with a state; closed, it passes a low-passed,
+  attenuated path, and open it passes the direct one. The cost is bounded per frame like any other budget.
+- **Materials sound.** The material role gains acoustic absorption and scattering per band beside albedo and
+  roughness, so a fractal cave sounds like the surface it is drawn with, from the same shadelet.
+- **Reverb zones are regions**, with their reverb either set by hand or estimated from the region's volume and its
+  surfaces' absorption. Moving between zones crossfades. **Ambience over a region** is an emitter with an extent
+  rather than a point: it surrounds the listener inside the region and narrows to its edge from outside.
+- **The DSP**: partitioned FFT convolution for reverb impulse responses and for HRTF binaural rendering, biquads for
+  occlusion and distance filtering, delay lines for Doppler, all tunable, and all CPU code with SIMD (the Vector API)
+  where it pays. A stereo or surround fallback when HRTF is off. Whether any of it moves to the GPU through vast is a
+  measurement, not a plan.
+- **Clocks.** Audio runs on its own device clock and a lane of its own; it reads the world's snapshot interpolated as
+  the view does, and never waits for a step. A rate domain for audio blocks is a kronometer clock like the others.
+
+### Instance batching in the uber shader
+
+The style table already makes "a thousand fractals is a table write". Batching makes it **one draw**:
+
+- **A batch is everything that shares a composition and a technique.** Its instances are rows: an id into the
+  dispatcher, a motor, the instance's style row. The rows are a column of the world (*Entities*), sent to a device
+  feed as they stand.
+- **Meshes** draw instanced, one call per mesh and material composition, with transforms from that feed.
+  **Marched objects** are culled into a per-frame list of instances per tile (bounds, then cones), and the march
+  dispatches over that list, which is open question 4 answered towards one march.
+- **Culling and the indirect draw are built on the GPU** where the counts are large, so the CPU sends the column and
+  nothing per instance.
+- A batch never needs a recompile: what changes is rows. A new composition is a new pipeline, made at load
+  (open question 9).
+
+### A graphics pipeline the game can replace (game-render)
+
+A world is already drawn as a list of techniques. The pipeline makes that list **data a game owns**: named passes,
+the targets each reads and writes, and the techniques in each, checked for a missing target or a cycle when it is
+built, not when it draws. The engine ships a default (depth pre-pass for meshes and shells, the march, lighting,
+transparency, the overlay, tone), and a game replaces any pass, adds its own, or writes its own pipeline. The roles in
+the uber shader are the fine-grained hook; passes are the coarse one. Both hosts take whatever pipeline the game
+gives, because `-render` builds it and they only run it.
+
+### Animation and armatures (game-anim)
+
+- **An armature is a tree of bones, each a motor** relative to its parent. A pose is a column of motors; a clip is
+  keys on a kronometer tempo; blending is weighted in the motors' logarithms, so it never shears or shrinks.
+- **Posing runs on the CPU, skinning on the GPU.** The pose column goes to a device feed and the mesh technique skins
+  with it. The CPU keeps the pose so gameplay can ask where a hand is, and the picked mesh agrees with the drawn one
+  for the same reason the fractals do: one function, two places.
+- **Constraints and inverse kinematics** are systems over the pose column, run after the clips and before the feed.
+- **Fractals animate the same way**: a fractal's parameters are keys on a clip as a bone's are, so the timeline
+  (*The editor*) edits both.
+
+### Assets and scripts (game-assets, game-script)
+
+- **An asset is parameters**, not a bake: a fractal's few dozen floats, a mesh, a material's style row, an armature,
+  a clip, a script. **A bundle** is a set of them with a manifest, versioned and hashed, which is what game-scene's
+  regions name as their needs, and what a server streams to a client. Intrabuf's bundle format
+  (`intrabuf/docs/bundle-format.md`) is the first candidate for the file (open question 11 rubs here too).
+- **A script is a behaviour as data.** It declares parts, systems and event handlers; it is loaded into the world at
+  run time and runs inside the step under the same rules as a Java behaviour: it reads the snapshot it is given and
+  answers with writes and events, so it cannot block, and it cannot reach outside the world. That is what makes a
+  script from the network safe to run: **it has no ambient authority**, only the parts and events it was handed.
+- **Fast**: a script is compiled, not interpreted, when it loads: to JVM bytecode on the JVM, and through an
+  interpreter on a native image, where nothing can be generated at run time (open question 13). Its pure functions
+  (a curve, a shape, a field) may lower to vastir instead, and then run on the GPU as well as the CPU, as shadelets do.
+- **The editor's triggers are scripts**: the event, condition, action tables of a map editor are a view of the same
+  thing, so a map's logic made by clicking and one typed by hand are the same file.
+
+### The editor (game-editor)
+
+Inspired by the TES Construction Set and the Warcraft and StarCraft map editors: **a world you edit is a world that
+runs**. The editor is a vexelray-gui application with the world in a game-pane, and every edit is a message to the
+world, recorded so it can be undone and saved as assets.
+
+- **Placing and inspecting**: drag assets in, select, move with gizmos that snap by icosian steps (*Transforms*), a
+  property panel generated from a part's record.
+- **Topology** in the manner of ProBuilder: meshes as editable half-edge data, extrude, bevel, inset, loop cut, and
+  boolean shapes made as SDF brushes, a box minus a Menger sponge. Because a brush is a field, it is also drawable as is
+  and collidable as is.
+- **Regions, portals, reverb zones and ambience** are drawn as volumes in the world and edited as such.
+- **The timeline** edits clips: bones, a fractal's parameters, a camera, events at a time, each on its tempo.
+- **Triggers** as tables of event, condition and action, written as scripts.
+- **Play in place**: the world runs from where the editor stands, on its own clock, and stops back to the edited state.
+
+The editor is the largest of these and depends on most of them, so it comes last, and starts as an inspector that only
+reads a running world.
+
 ## The order of work
 
 Each step ends in a test or a picture. The first two need no device.
@@ -317,6 +501,19 @@ Each step ends in a test or a picture. The first two need no device.
 8. **Level of detail and motion.** Footprint-driven iterations, a shell's far texture baked by a job, a fractal whose
    parameters move on its own clock.
 9. **The physics bridge**, once vexelray-sim-physics' boundary contract exists.
+
+Where *The engine's basics* fall in it:
+
+- **game-math** before step 4, which needs a camera: rotors, motors and icosian snaps, with property tests.
+- **Entities as parts and columns** right after step 2, before a world holds anything heavy; step 1's tests are
+  rewritten against it.
+- **Instance batching** and **the pipeline as data** with steps 4 and 5, since the first picture is drawn through them.
+- **Gamepads** with step 6: tactroller's `Gamepad` on Windows first, then actions and prompts in the overlay.
+- **Animation** after step 5: one skinned mesh beside a fractal, both on one clip.
+- **Audio** after step 7, since propagation needs regions and portals: first a mixer and HRTF in a test, then
+  occlusion through a door.
+- **Assets and bundles** with step 7's loading; **scripts** after them.
+- **The editor** last, beginning as an inspector of a running world.
 
 ## Open questions
 
@@ -351,3 +548,12 @@ Each step ends in a test or a picture. The first two need no device.
     that kronometer stays the GUI profile's until a headless runtime asks (its BQ10), so a headless world either asks
     for a `Kron` root, shares a frame clock (its Q20, item 1, not built), or keeps a `Kron` private to the world
     (question 10). `WorldSteps` takes any fixed `Rate`, so game-core does not have to choose.
+13. **The scripting language.** A language of the stack's own, an existing one embedded, or Java itself loaded as
+    content. It must compile fast on the JVM, still run in a native image (where no bytecode can be made at run time,
+    so an interpreter or an ahead-of-time step), have no ambient authority, and lower its pure parts to vastir.
+14. **How far propagation goes.** Direct path, occluders and portal paths are the plan. Diffraction around edges,
+    early reflections traced through the field, and impulse responses baked per region are each a cost to measure
+    before it is promised.
+15. **Where the editor's state lives.** Edits as messages to a running world, saved as assets, is the plan. Whether an
+    edited world and a played one are the same world with play paused, or the editor holds a model the world is built
+    from, decides undo and play in place.

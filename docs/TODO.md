@@ -31,5 +31,13 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **A step allocates per entity** (game-core). Each behaviour call gets a fresh `Act`, and each snapshot a fresh
       list of every entity. Right for step 1; measure before a scene of thousands, and look at a reused `Act` with a
       call counter and a snapshot that shares unchanged runs.
+- [ ] **tactroller has no gamepad** (tactroller-api: pointer, keys, touchpad only). Game-input's actions and prompts
+      need a `Gamepad` there with vendor and product identity, a family, hot-plug and rumble (architecture.md,
+      *Gamepads*). Plan it in tactroller.
+- [ ] **Where the gamepad button art is.** The author has glyphs for every major controller; they are not in
+      vexelray-icons or tactroller as of 2026-12-20. Bring them into vexelray-icons as one set per family, so the
+      prompts copy them as other art is copied.
+- [ ] **Step 1's entity is one `Object` state** (game-core). *Entities* in architecture.md replaces it with parts
+      stored as columns; do that right after step 2, and rewrite `WorldTest` against it.
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
       this repo's fractal CPU twin. One contract, one owner (open question 5).
