@@ -24,13 +24,20 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       and `maxCatchUp` never applies to it. A world whose steps cost more than its grid wants kronometer's `Dilated`,
       which forgives owed steps and slows world time instead. Choose per world, or offer both, before a world has
       steps that cost anything.
-- [ ] **An entity's state is trusted to be immutable** (game-core). `Snapshot` carries each state off the world's
-      thread as it is, and `World` cannot check that a state is deeply immutable. The framework's `Shareable` and the
-      runtime's copy check types at compile time; a world's states are `Object`, loaded at run time. Either states
-      become a declared, checked kind (a record family the processor sees), or the snapshot copies.
-- [ ] **A step allocates per entity** (game-core). Each behaviour call gets a fresh `Act`, and each snapshot a fresh
-      list of every entity. Right for step 1; measure before a scene of thousands, and look at a reused `Act` with a
-      call counter and a snapshot that shares unchanged runs.
+- [ ] **An event is trusted to be immutable** (game-core). Parts are checked when they are declared; an event is any
+      `Object`, and a `Save` carries those not yet heard as they are. Declare events to the `Rules` as parts are, with a
+      name and a version, which writing a save to a file needs anyway.
+- [ ] **A behaviour costs far more than a system** (game-core). Each call builds the part's record from boxed fields
+      through method handles, and a fresh `Act`. Adding a velocity to a position, measured once on 2026-12-22: 5.9 ms a
+      step for 100,000 entities as a behaviour, 0.2 ms as a `WorldSystem`; 0.65 and 0.09 ms for 10,000. A generated
+      reader per part would remove the boxing. Until then, what runs for thousands is a system.
+- [ ] **An array a system keeps can change a published snapshot** (game-core, `Rows.floats` and its kind). It is the bare
+      array, for speed; `Rows` refuses use after the call, but the array cannot. Documented, not checked.
+- [ ] **Parts are read by reflection** (game-core, `Layout`). A native image needs each part's record registered, or the
+      reader generated.
+- [ ] **A `Save` is not a file, and is the whole world** (game-core). Bytes wait for `.vxa` to carry another schema's (below);
+      the difference from a scene waits for game-scene. A list of records inside a part is one value to an `Upgrade`,
+      and its element type is not checked when read.
 - [ ] **tactroller has no gamepad** (tactroller-api: pointer, keys, touchpad only). Game-input's actions and prompts
       need a `Gamepad` there with vendor and product identity, a family, hot-plug and rumble (architecture.md,
       *Gamepads*). Plan it in tactroller.
@@ -49,8 +56,6 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       SPIR-V taken from an untrusted package.
 - [ ] **Is vast's CPU code the same on every machine?** Not looked into. It decides whether determinism can cross
       machines (architecture.md, open question 17).
-- [ ] **Step 1's entity is one `Object` state** (game-core). *Entities* in architecture.md replaces it with parts
-      stored as columns; do that right after step 2, and rewrite `WorldTest` against it.
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
       this repo's fractal CPU twin. One contract, one owner (open question 5).
 - [ ] **An object cannot turn** (game-shadelets). Its record is a position and an even scale. Rotation waits for

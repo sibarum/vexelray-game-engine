@@ -2,10 +2,10 @@
 
 Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded) and 2026-11-23 (*The
 runtime underneath*) and 2026-11-29 (step 1 built; the runtime's Q15 and BQ10 ruled) and 2026-12-20 (*The engine's
-basics*) and 2026-12-21 (*What the basics left out*, and `.vxa` as the package; step 2 built). Step 1 is
-built in game-core and step 2 in game-shadelets; the other modules are empty. This is the plan for what goes in them,
-in what order, and what each needs from the rest of the stack. Nothing here is decided until it is built or ruled; the open
-questions are at the end.
+basics*) and 2026-12-21 (*What the basics left out*, `.vxa` as the package; step 2 built) and
+2026-12-22 (entities as parts and columns built). Step 1 is built in game-core and step 2 in game-shadelets; the other
+modules are empty. This is the plan for what goes in them, in what order, and what each needs from the rest of the
+stack. Nothing here is decided until it is built or ruled; the open questions are at the end.
 
 ## The ask
 
@@ -332,9 +332,20 @@ The plan is **one model written two ways, the author's and the machine's**:
   world at load, never a framework `@Component`. The engine's own parts are declared in game-core; a script's are
   loaded with it.
 
-This replaces step 1's `Object` state with parts, so it is the first thing done after step 2, before a world holds
-anything heavy. Systems running in parallel is still open question 8: columns make it possible, the lanes decide
-whether it is allowed.
+**Built 2026-12-22** in game-core, replacing step 1's `Object` state. What the building decided:
+
+- **A part is a Java record**, named by its class and declared to the world's `Rules` with the name and version a save
+  keeps. Declaring it checks that it is deeply immutable: numbers, booleans, strings, enums, entity ids, records of
+  those, and lists of them. Sets and maps are refused too, since no two runs agree on their order.
+- **A behaviour belongs to a part, not to an entity.** An entity gets it by being given the part. So a save holds parts
+  and never names code, and new rules for a running world are a save restored under them.
+- **Behaviours and systems run in the order the `Rules` declare them.** A behaviour visits its entities in id order. A
+  system is handed each table's columns, and what it ends or spawns takes effect after it.
+- **A snapshot is the world's own arrays**, copied only when the world next writes one, so a column nothing changes is
+  shared from step to step.
+
+The engine's own parts so far are `Parent` and `Lasting`. A transform waits for game-math. Systems
+running in parallel is still open question 8: columns make it possible, the lanes decide whether it is allowed.
 
 ### Transforms (game-math)
 
@@ -508,10 +519,14 @@ entities, so they are **settled before the columns are built**, even where what 
 
 - **`EntityId` does not survive a reload.** It is a slot and a generation, right inside one run and meaningless in the
   next. An entity a save, a scene, a script or another machine must name also has a **lasting id**, given when it is
-  authored or spawned, and a column like any other part.
+  authored or spawned, and a column like any other part. **Built 2026-12-22**: the `Lasting` part, by which the world
+  finds its entity.
 - **A save is a difference from the scene**: what was made, destroyed and changed since the scene's own files. Saves
   stay small, and a patched scene still opens under an old save. World timers, clocks, the random state and scripts'
   parts are in it, or a door closing in three seconds never closes after a load.
+- **Built 2026-12-22**: `Save`, the whole world as a value, from which a restored world steps to the same snapshots.
+  Within it `EntityId`s do survive, since every slot and generation is kept. The difference from a scene needs scenes
+  (step 7), and bytes need `.vxa` (docs/TODO.md).
 - **Parts change shape.** A part's record has a name and a version, and a save reads forward by intrabuf's FULL rules,
   as `.vxa` does. What growing at the end cannot express needs a migration the game supplies, tested against old saves
   kept in the repo, as `golden/sampler-1.0.vxa` is kept.
@@ -522,6 +537,7 @@ entities, so they are **settled before the columns are built**, even where what 
 **Proposed: the same build, given the same start and the same input, steps to the same snapshots.** That buys replays,
 bugs that reproduce, tests of whole games, and keeps prediction and rollback possible. Step 1 has it, because entities
 step in id order. Columns lose it unless it is kept on purpose, since a row's place depends on what came and went.
+**Built 2026-12-22**, for one build on one machine: `SaveTest` replays a world, and goes on from a save of it, to equal snapshots.
 
 - Systems run in a declared order, and what a system does may not depend on row order, or it visits in id order.
 - Randomness is the world's, seeded, and part of its state. Nothing in a step reads the wall clock.
@@ -540,6 +556,7 @@ would need determinism across machines. Which, or neither, is open question 18.
 
 - **A parent is a part**, naming an entity and optionally a bone: a sword in a hand, a lamp on a train. Placements
   are resolved from the root down, by depth, once per step. Destroying a parent destroys its children unless detached.
+  **Built 2026-12-22** except the bone and the placements: `Parent`, always alive and never in a loop.
 - **A prefab is entities as an asset**, and an instance is a reference to it with its **overrides**, by part and field.
   Prefabs nest. A change to a prefab reaches every instance except where one overrides it, so overrides are kept as
   such in scenes, saves and the editor, and never flattened.
@@ -617,7 +634,8 @@ Where *The engine's basics* fall in it:
 - **game-math** before step 4, which needs a camera: rotors, motors and icosian snaps, with property tests.
 - **Entities as parts and columns** right after step 2, before a world holds anything heavy; step 1's tests are
   rewritten against it. Lasting ids, determinism, and parents and prefabs are settled first, and a save and a replay
-  are among its tests.
+  are among its tests. **Built 2026-12-22**, prefabs excepted: a part's fields have names an override can use
+  (`position.x`), and the rest waits for assets.
 - **The character controller** right after step 3, as a headless test: a body walks a Menger sponge and does not fall
   through, stick or jitter.
 - **The first game** from step 4, and every step after it ends in it. **GPU timings** and the pipeline's place for

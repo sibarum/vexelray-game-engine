@@ -18,12 +18,14 @@ import static sibarum.kronometer.Dur.ms;
 class WorldStepsTest {
 
     /** Writes down the dt of each step it takes. */
-    static final class Dts implements Behaviour<List<Dur>> {
+    record Dts(List<Dur> all) { }
+
+    static final class TakeDts implements Behaviour<Dts> {
         @Override
-        public List<Dur> step(List<Dur> dts, Act act) {
-            List<Dur> next = new ArrayList<>(dts);
+        public Dts step(Dts dts, Act act) {
+            List<Dur> next = new ArrayList<>(dts.all());
             next.add(act.dt());
-            return List.copyOf(next);
+            return new Dts(next);
         }
     }
 
@@ -31,8 +33,8 @@ class WorldStepsTest {
     @DisplayName("the steps due by a tick run on the world's thread, each with the rate's exact dt")
     void aFixedStep() {
         try (Kron kron = Kron.driven()) {
-            World world = World.create();
-            EntityId id = world.spawn(new Dts(), List.of());
+            World world = World.create(Rules.builder().part("dts", Dts.class).behaviour(Dts.class, new TakeDts()).build());
+            EntityId id = world.spawn(new Dts(List.of()));
             try (WorldSteps steps = new WorldSteps(world, kron.fixed("world", ms(20)))) {
                 kron.tick(ms(50).nanos());
                 assertEquals(2, steps.pending(), "20 ms and 40 ms are due by 50 ms");
@@ -43,7 +45,7 @@ class WorldStepsTest {
                 assertEquals(1, steps.run());
                 assertEquals(3, world.steps());
                 assertEquals(ms(60), world.time());
-                assertEquals(List.of(ms(20), ms(20), ms(20)), world.snapshot().state(id).orElseThrow());
+                assertEquals(List.of(ms(20), ms(20), ms(20)), world.snapshot().get(id, Dts.class).orElseThrow().all());
             }
         }
     }
@@ -52,7 +54,7 @@ class WorldStepsTest {
     @DisplayName("frames at any rate step the world on its own grid")
     void framesDoNotSetTheStep() {
         try (Kron kron = Kron.driven()) {
-            World world = World.create();
+            World world = World.create(Rules.EMPTY);
             try (WorldSteps steps = new WorldSteps(world, kron.fixed("world", ms(20)))) {
                 for (long frame = 1; frame <= 30; frame++) {    // a 7 ms display for 210 ms
                     kron.tick(ms(7 * frame).nanos());
@@ -68,7 +70,7 @@ class WorldStepsTest {
     @DisplayName("a driven tick past a second is forgiven past the second, and the second is run step by step")
     void aLongTickIsBoundedByTheClock() {
         try (Kron kron = Kron.driven()) {
-            World world = World.create();
+            World world = World.create(Rules.EMPTY);
             try (WorldSteps steps = new WorldSteps(world, kron.fixed("world", ms(20)).maxCatchUp(2))) {
                 kron.tick(ms(5000).nanos());
                 int ran = steps.run();
@@ -82,7 +84,7 @@ class WorldStepsTest {
     @DisplayName("a slowed tempo slows the world, and its dt stays the declared one")
     void slowMotion() {
         try (Kron kron = Kron.driven()) {
-            World world = World.create();
+            World world = World.create(Rules.EMPTY);
             var quarter = kron.tempo().child(Ratio.of(1, 4)).fixed("world", ms(20));
             try (WorldSteps steps = new WorldSteps(world, quarter)) {
                 kron.tick(ms(170).nanos());
@@ -97,7 +99,7 @@ class WorldStepsTest {
     @DisplayName("held, the world rests and the phase settles; released, the pause is not replayed")
     void holding() {
         try (Kron kron = Kron.driven()) {
-            World world = World.create();
+            World world = World.create(Rules.EMPTY);
             try (WorldSteps steps = new WorldSteps(world, kron.fixed("world", ms(20)))) {
                 kron.tick(ms(20).nanos());
                 steps.run();

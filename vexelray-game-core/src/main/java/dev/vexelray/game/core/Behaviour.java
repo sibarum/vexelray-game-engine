@@ -1,26 +1,29 @@
 package dev.vexelray.game.core;
 
 /**
- * What an entity does: its step, and what it does with an event sent to it. A behaviour is world data, made and
- * dropped as the world runs, never a framework part (architecture.md, <em>What is declared, and what is loaded</em>).
+ * What an entity does because it holds a part: its step, and what it does with an event sent to it. This is the easy
+ * way to write one, a call per entity; work that is the same for thousands is a {@link WorldSystem}.
  *
- * <p>Both methods take the entity's state and return its next one. The state should be immutable, since a snapshot
- * carries it off the world's thread as it is; a behaviour that changes its state in place changes a picture that may
- * already be drawing. Anything else the entity does (send, spawn, destroy) goes through the {@link Act} it is handed,
+ * <p>A behaviour belongs to a part ({@link Rules.Builder#behaviour}), so an entity gets it by being given the part and
+ * loses it with the part, and a save that holds the parts holds everything. It keeps nothing of its own: what an
+ * entity remembers is in its parts, or a save and a replay would miss it.
+ *
+ * <p>Both methods take the part and return its next value; returning the one given changes nothing and costs nothing.
+ * Anything else the entity does (its other parts, send, spawn, destroy) goes through the {@link Act} it is handed,
  * and only while it runs.
  *
- * @param <S> the entity's state
+ * @param <P> the part
  */
-public interface Behaviour<S> {
+public interface Behaviour<P extends Record> {
 
-    /** Once in each step, for every entity alive when the step began, in id order. */
-    S step(S state, Act act);
+    /** Once in each step, for every entity with the part that was in the world when the step began, in id order. */
+    P step(P part, Act act);
 
     /**
-     * For each event sent to this entity, in the order they were sent, after every entity has stepped. Ignores it by
-     * default.
+     * For each event sent to an entity with the part, in the order they were sent, after everything has stepped.
+     * Ignores it by default.
      */
-    default S hear(S state, Object event, Act act) {
-        return state;
+    default P hear(P part, Object event, Act act) {
+        return part;
     }
 }
