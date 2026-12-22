@@ -2,7 +2,7 @@
 
 Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded) and 2026-11-23 (*The
 runtime underneath*) and 2026-11-29 (step 1 built; the runtime's Q15 and BQ10 ruled) and 2026-12-20 (*The engine's
-basics*). Step 1 is built in game-core;
+basics*) and 2026-12-21 (*What the basics left out*, and `.vxa` as the package). Step 1 is built in game-core;
 the other modules are empty. This is the plan for what goes in them, in what
 order, and what each needs from the rest of the stack. Nothing here is decided until it is built or ruled; the open
 questions are at the end.
@@ -52,10 +52,10 @@ Modules that will come, and are not made until there is code for them:
 | `vexelray-game-audio` | Spatial audio: emitters, listeners, propagation through the world's fields and portals, reverb zones, the mixer and its DSP. The DSP is device-free; output is vexelray-audio (*Audio*) |
 | `vexelray-game-anim` | Armatures, clips, blending and skinning; poses on the CPU, skinning on the GPU (*Animation*) |
 | `vexelray-game-input` | Actions bound to devices, and the active device's family as a state the overlay's prompts read (*Gamepads*) |
-| `vexelray-game-assets` | Fractals, meshes, materials, armatures and scripts as files and bundles: a record of parameters, not a bake (*Assets and scripts*) |
+| `vexelray-game-assets` | What a game loads, as `.vxa` files (vexelray-codec-asset) and a manifest: the engine's own schemas for scenes, prefabs and scripts, and saves (*Assets and scripts*, *Identity and saves*) |
 | `vexelray-game-script` | The scripting language: behaviours as data, loaded at run time, and the same over a network (*Assets and scripts*) |
 | `vexelray-game-editor` | The world editor, a vexelray-gui application on game-pane (*The editor*) |
-| `vexelray-game-demo` | The first game, in both hosts, behind a `demos` profile until it builds |
+| `vexelray-game-demo` | The first game, in both hosts, behind a `demos` profile until it builds (*The first game*) |
 
 ## What is declared, and what is loaded
 
@@ -441,14 +441,39 @@ gives, because `-render` builds it and they only run it.
 
 ### Assets and scripts (game-assets, game-script)
 
-- **An asset is parameters**, not a bake: a fractal's few dozen floats, a mesh, a material's style row, an armature,
-  a clip, a script. **A bundle** is a set of them with a manifest, versioned and hashed, which is what game-scene's
-  regions name as their needs, and what a server streams to a client. Intrabuf's bundle format
-  (`intrabuf/docs/bundle-format.md`) is the first candidate for the file (open question 11 rubs here too).
+- **The package is `.vxa`, which exists.** `vexelray-codec-asset` writes and reads the stack's asset file: any number
+  of meshes, point clouds, volumes, 2D and 3D textures, distance fields, compiled shadelet compositions, looks and
+  SDG drawings, side by side in one file, each with a name the others refer to it by. It is one intrabuf payload, with a
+  text form to diff. It has no GUI type and no device, so game-assets may depend on it. The engine does not make a
+  second container.
+- **It already has the property a game needs most**: every schema is FULL, so an old game opens a newer file and a new
+  game an older one, and an item with a codec or format the reader does not know is one unreadable item, not a failed
+  file. The price is that its schemas only grow at the end.
+- **A `Look` is nearly a fractal already**: a source, modifiers and painters by name, with their floats, checked
+  against the composition by layout hash. What it lacks is the world's material, light and composite roles.
+  `ShaderStage` names its host (canvas or panel today), so the world's composition is a third host name.
+- **What it lacks for a game** (docs/TODO.md): sounds, materials, armatures, clips, scenes, prefabs and scripts; clip
+  shells and their level chain (`vexelray/docs/clip-shells.md`, *In the `.vxa` file*); and streaming, since a file is
+  read whole and is 2 GB at most.
+- **Who owns a new kind.** What any VexelRay application could use (a sound, a material, an armature, a clip) is a new
+  list on `Asset`, in vexelray-codec. What only this engine means (a scene, a prefab, a script) is this repo's schema,
+  carried whole as bytes with a type name, as `Drawing` already carries an `.sdgb`. So the codec never learns what an
+  entity is.
+- **A region's assets are one or more `.vxa` files**, with a game manifest naming each file, its hash and the regions
+  and levels of detail that want it. The file is then the unit of loading, caching and download, and reading one whole
+  is right. Whether they ship loose or in one archive with an index is open question 16.
 - **A script is a behaviour as data.** It declares parts, systems and event handlers; it is loaded into the world at
-  run time and runs inside the step under the same rules as a Java behaviour: it reads the snapshot it is given and
-  answers with writes and events, so it cannot block, and it cannot reach outside the world. That is what makes a
-  script from the network safe to run: **it has no ambient authority**, only the parts and events it was handed.
+  run time and runs inside the step under the same rules as a Java behaviour: it reads what it is given and answers
+  with writes and events.
+- **A script from the network is not safe because it is handed little.** Having no ambient authority (only the parts
+  and events it was given) stops it reaching out; it does not stop an endless loop from wedging the world's lane, or a
+  script from taking all the memory. So each script also has a **budget of work per step and a cap on memory**. The
+  budget counts operations, not time, so that a script is cut off at the same place on every machine (*Determinism*).
+  One that overruns is stopped and reported by name, and the world goes on.
+- **A downloaded package is hostile until checked.** Intrabuf assumes both ends are trusted, and a `.vxa` can hold
+  SPIR-V, which a driver runs. So a package from outside is signed and its hash checked before it is decoded, its
+  unpacked sizes are capped, and a composition from an untrusted source is lowered here from vastir, never taken as
+  SPIR-V (open question 9).
 - **Fast**: a script is compiled, not interpreted, when it loads: to JVM bytecode on the JVM, and through an
   interpreter on a native image, where nothing can be generated at run time (open question 13). Its pure functions
   (a curve, a shape, a field) may lower to vastir instead, and then run on the GPU as well as the CPU, as shadelets do.
@@ -473,6 +498,84 @@ world, recorded so it can be undone and saved as assets.
 
 The editor is the largest of these and depends on most of them, so it comes last, and starts as an inspector that only
 reads a running world.
+
+## What the basics left out
+
+Added 2026-12-21, from a review of the plan for what was missing. The first four shape how the world stores its
+entities, so they are **settled before the columns are built**, even where what they lead to comes much later.
+
+### Identity and saves
+
+- **`EntityId` does not survive a reload.** It is a slot and a generation, right inside one run and meaningless in the
+  next. An entity a save, a scene, a script or another machine must name also has a **lasting id**, given when it is
+  authored or spawned, and a column like any other part.
+- **A save is a difference from the scene**: what was made, destroyed and changed since the scene's own files. Saves
+  stay small, and a patched scene still opens under an old save. World timers, clocks, the random state and scripts'
+  parts are in it, or a door closing in three seconds never closes after a load.
+- **Parts change shape.** A part's record has a name and a version, and a save reads forward by intrabuf's FULL rules,
+  as `.vxa` does. What growing at the end cannot express needs a migration the game supplies, tested against old saves
+  kept in the repo, as `golden/sampler-1.0.vxa` is kept.
+- **A region that unloads keeps its changes**: the same difference, held for that region.
+
+### Determinism
+
+**Proposed: the same build, given the same start and the same input, steps to the same snapshots.** That buys replays,
+bugs that reproduce, tests of whole games, and keeps prediction and rollback possible. Step 1 has it, because entities
+step in id order. Columns lose it unless it is kept on purpose, since a row's place depends on what came and went.
+
+- Systems run in a declared order, and what a system does may not depend on row order, or it visits in id order.
+- Randomness is the world's, seeded, and part of its state. Nothing in a step reads the wall clock.
+- **Nothing in gameplay reads the GPU.** The CPU twin answers, and the picture agrees with it to a tolerance.
+- **Across different machines** is a stronger promise and is not made yet. Java's arithmetic is the same everywhere,
+  but `Math.sin` and its kind need not be, and whether vast's CPU code is has to be checked (open question 17).
+
+### Networking
+
+Nothing is built for it yet, but the world is kept ready: input is already messages, a step is a function of state and
+input, and a server is a headless host. The plan assumed is **a server that decides**: clients send input, the server
+sends changed columns for the regions a client is near, and the client predicts its own player and corrects. Lockstep
+would need determinism across machines. Which, or neither, is open question 18.
+
+### Hierarchy and prefabs
+
+- **A parent is a part**, naming an entity and optionally a bone: a sword in a hand, a lamp on a train. Placements
+  are resolved from the root down, by depth, once per step. Destroying a parent destroys its children unless detached.
+- **A prefab is entities as an asset**, and an instance is a reference to it with its **overrides**, by part and field.
+  Prefabs nest. A change to a prefab reaches every instance except where one overrides it, so overrides are kept as
+  such in scenes, saves and the editor, and never flattened.
+
+### What most games need
+
+- **A character controller, early.** Walking on a fractal is the headline meeting gameplay, and it is hard: the surface
+  has no smallest feature and no dependable normal. Proposed: a body meets the fractal at a **fixed detail of its own
+  size**, not at the detail drawn, so the ground does not change as the camera nears. Then what is stood on and what is
+  seen differ by a known amount. It is prototyped right after step 3, on the CPU, before more is built on the promise.
+- **Cameras**: follow, orbit, first person, cuts and blends, kept out of walls by the CPU twin.
+- **Shadows and indirect light**: a mesh shadows a fractal and the reverse. Shadow maps with shells and marched soft
+  shadows are both possible, and ambient occlusion comes cheaply from a distance field. It is a pass and a role, and
+  must be in the first pipeline's shape even if the first picture has none.
+- **Navigation and AI**: paths through spaces with no navmesh to bake. A sparse grid of walkable cells sampled per
+  region from the CPU twin is the start; it is a loading job.
+- **Particles, decals, sky, weather, terrain and water**: particles and water on the GPU through a feed; terrain is a
+  field with fractal detail (*Fractals*).
+- **Import**: glTF for meshes, materials, armatures and clips, into `.vxa`. vexelray-codec-mesh reads OBJ, PLY, STL and
+  OFF, geometry only. Import happens in the editor or a build tool, never in a running game.
+
+### What shipping needs
+
+- **Performance as a promise**: a frame budget per pass with GPU timings against it, dynamic resolution, and quality
+  settings that bound iterations and march steps. Marching makes this urgent, since a fractal's cost follows the
+  camera, so the timings start with step 4.
+- **Hot reload** of shadelets, scripts and assets in a running world, which the editor depends on.
+- **Localization**: text by key, fonts per script, and voices as assets by language.
+- **Accessibility**: remapping, which *Gamepads* has; subtitles and visual cues for sound, which the audio's emitters
+  can drive; colour-blind safe palettes; reduced motion, which fractals that breathe make necessary.
+
+### The first game
+
+**The engine needs a game to be judged by**, and nothing in the order of work made one. It is small: one fractal cave,
+a door, a sound behind it, something to pick up and a gamepad to walk with. It is `vexelray-game-demo`, begun with the
+first picture at step 4, and each later step ends in it. What it does not need is not built yet.
 
 ## The order of work
 
@@ -506,13 +609,19 @@ Where *The engine's basics* fall in it:
 
 - **game-math** before step 4, which needs a camera: rotors, motors and icosian snaps, with property tests.
 - **Entities as parts and columns** right after step 2, before a world holds anything heavy; step 1's tests are
-  rewritten against it.
+  rewritten against it. Lasting ids, determinism, and parents and prefabs are settled first, and a save and a replay
+  are among its tests.
+- **The character controller** right after step 3, as a headless test: a body walks a Menger sponge and does not fall
+  through, stick or jitter.
+- **The first game** from step 4, and every step after it ends in it. **GPU timings** and the pipeline's place for
+  shadows start there too.
 - **Instance batching** and **the pipeline as data** with steps 4 and 5, since the first picture is drawn through them.
 - **Gamepads** with step 6: tactroller's `Gamepad` on Windows first, then actions and prompts in the overlay.
 - **Animation** after step 5: one skinned mesh beside a fractal, both on one clip.
 - **Audio** after step 7, since propagation needs regions and portals: first a mixer and HRTF in a test, then
   occlusion through a door.
-- **Assets and bundles** with step 7's loading; **scripts** after them.
+- **Assets**: `.vxa` meshes from step 5, the manifest and per-region files with step 7's loading; glTF import with
+  animation. **Scripts** after them, with their budgets from the first one.
 - **The editor** last, beginning as an inspector of a running world.
 
 ## Open questions
@@ -557,3 +666,10 @@ Where *The engine's basics* fall in it:
 15. **Where the editor's state lives.** Edits as messages to a running world, saved as assets, is the plan. Whether an
     edited world and a played one are the same world with play paused, or the editor holds a model the world is built
     from, decides undo and play in place.
+16. **Loose files or one archive.** A game's `.vxa` files shipped as they are, beside a manifest, or packed in one
+    archive with an index so a region is read from the middle of it. Loose is simplest and suits downloads and patches.
+    An archive opens faster and is tidier to ship, and would be a thin index around whole `.vxa` files.
+17. **How far determinism goes.** The same build on the same machine is proposed. Across machines needs every function a
+    step calls to give the same bits everywhere, vast's CPU code included, and is what lockstep and shared replays want.
+18. **Whether the engine is for multiplayer.** A server that decides, lockstep, or single-player only. The first two
+    ask different things of the world, and ruling multiplayer out would drop what is kept for it.

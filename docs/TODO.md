@@ -37,6 +37,18 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **Where the gamepad button art is.** The author has glyphs for every major controller; they are not in
       vexelray-icons or tactroller as of 2026-12-20. Bring them into vexelray-icons as one set per family, so the
       prompts copy them as other art is copied.
+- [ ] **`.vxa` lacks what a game loads** (vexelray-codec-asset): sounds, materials, armatures, animation clips, clip shells
+      with their level chain, and an item that carries another schema's bytes under a type name, for this repo's scenes,
+      prefabs and scripts. `Look` has no material, light or composite role, and `ShaderStage` no host for the world.
+      Each is a list or field at the end of a schema, with the minor bumped. Plan it in vexelray-codec (architecture.md,
+      *Assets and scripts*).
+- [ ] **No glTF import.** vexelray-codec-mesh reads OBJ, PLY, STL and OFF, geometry only, and its README lists glTF as not
+      yet. Armatures and clips have no other way in.
+- [ ] **A `.vxa` from outside is trusted** (vexelray-codec-asset, intrabuf). It can hold SPIR-V, and intrabuf assumes
+      trusted peers. Before a game downloads one: signature and hash before decoding, caps on unpacked sizes, and no
+      SPIR-V taken from an untrusted package.
+- [ ] **Is vast's CPU code the same on every machine?** Not looked into. It decides whether determinism can cross
+      machines (architecture.md, open question 17).
 - [ ] **Step 1's entity is one `Object` state** (game-core). *Entities* in architecture.md replaces it with parts
       stored as columns; do that right after step 2, and rewrite `WorldTest` against it.
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
