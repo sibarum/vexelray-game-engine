@@ -27,12 +27,14 @@ Part of the [VexelRay](https://sibarum.github.io/) stack. Building an applicatio
 | `vexelray-game-render` | The world drawn, as techniques; knows no host |
 | `vexelray-game-pane` | A game in a vexelray-gui application |
 | `vexelray-game-window` | A game in a window of its own, with a vexelray-gui overlay |
+| [`vexelray-game-demo`](vexelray-game-demo/README.md) | The first game: a Menger sponge to walk through |
 
 ## Status
 
 **Early.** `vexelray-game-core` steps, saves and restores a world headless and `vexelray-game-shadelets` has the 3D
 roles, with a Menger sponge and a Mandelbulb in `vexelray-game-fractal` and a body that walks them in
-`vexelray-game-character`; the other modules are empty. [docs/architecture.md](docs/architecture.md) is the plan: what goes in each, the order of work, and the open questions. [docs/TODO.md](docs/TODO.md) is what is known to be missing.
+`vexelray-game-character`. `vexelray-game-render` marches a world and `vexelray-game-pane` shows it in an application, which
+`vexelray-game-demo` is; `-scene` and `-window` are empty. [docs/architecture.md](docs/architecture.md) is the plan: what goes in each, the order of work, and the open questions. [docs/TODO.md](docs/TODO.md) is what is known to be missing.
 
 ## Building
 
@@ -42,4 +44,5 @@ The stack's other repositories must be installed to the local Maven repository f
 
 ```bash
 mvn install
+cd vexelray-game-demo && mvn exec:exec      # walk through a Menger sponge
 ```

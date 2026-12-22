@@ -40,6 +40,7 @@ The author's, 2026-11-15:
 | `vexelray-game-render` | The world drawn, as `RenderTechnique`s. Knows neither a pane nor a window | game-core, game-scene, game-shadelets, technique-sdf, technique-mesh |
 | `vexelray-game-pane` | A game in a vexelray-gui application | game-render, vexelray-gui, framework-api |
 | `vexelray-game-window` | A game in a window of its own, with a vexelray-gui overlay | game-render, technique-canvas, vexelray-gui, framework-api |
+| `vexelray-game-demo` | The first game (*The first game*). In a pane; in both hosts once there are two | game-character, game-pane, framework |
 
 Dependencies point downward only. **`-core`, `-scene` and `-shadelets` never see a device**, so a world can be stepped, saved
 and judged in a test with no GPU, and every shadelet runs on the CPU. **`-render` never sees a host**: the two hosts are
@@ -56,7 +57,6 @@ Modules that will come, and are not made until there is code for them:
 | `vexelray-game-assets` | What a game loads, as `.vxa` files (vexelray-codec-asset) and a manifest: the engine's own schemas for scenes, prefabs and scripts, and saves (*Assets and scripts*, *Identity and saves*) |
 | `vexelray-game-script` | The scripting language: behaviours as data, loaded at run time, and the same over a network (*Assets and scripts*) |
 | `vexelray-game-editor` | The world editor, a vexelray-gui application on game-pane (*The editor*) |
-| `vexelray-game-demo` | The first game, in both hosts, behind a `demos` profile until it builds (*The first game*) |
 
 ## What is declared, and what is loaded
 
@@ -156,14 +156,15 @@ its own (`Gui.input`). What is missing is what `GuiApp` does around them for a w
 the keyboard, popups. That is the same work as window plan 2, and vexelray-gui's to own. Input is a ray from the camera,
 hit against the surface and published in the tree's own pixels.
 
-So that neither way is closed off, step 4 keeps to this:
+So that neither way is closed off, step 4 keeps to this, and does but for the last:
 
-- **One camera value** that every technique is given, a panel's included: its placement, its lens and its `ClipDepth`.
+- **One camera value** (`Camera`) that every technique is given, a panel's included: its placement, its lens and its `ClipDepth`.
   `Panel` takes a camera's yaw and pitch and no roll, so it needs a form that takes a placement.
-- **The camera's ray through a pixel is asked on the CPU**, by the same numbers the march uses. Picking needs it too.
+- **The camera's ray through a pixel is asked on the CPU** (`Camera.ray`), by the same numbers the march uses. Picking needs it too.
 - **The scene has a depth other techniques test**, and passes have an order: a screen in the world comes after the march,
   and whether before or after fog and tone is said by the pipeline and not by accident.
-- **A material can read a picture.** The roles have no such input today; the binding is by name, as feeds are.
+- **A material can read a picture.** The roles have no such input today; the binding is by name, as feeds are. The march
+  keeps its tables in descriptor set 0, so a technique's bindings have set 1 to be in.
 
 ## One uber shader for the world
 
@@ -662,6 +663,13 @@ Each step ends in a test or a picture. The first two need no device.
    sponge and 5e-3 on a power 8 bulb of 6 iterations. What it found is in docs/TODO.md.
 4. **game-render and game-pane: the first picture.** The composition lowered to SPIR-V at build time, marched by a
    technique in a `TechniquePane` in a small framework application; the camera through `@Draw`.
+   **Built 2026-12-22**: in game-render `Camera` (a motor and a lens; its ray on the CPU), `WorldShader` (one march over
+   every object in the list, stopping within half a pixel; a game subclasses it and its build lowers it), `March` (the
+   step cap and the finest detail, the marcher's to choose) and `WorldTechnique`; in game-pane `WorldPane`; and
+   `vexelray-game-demo`, a sponge to walk through. The picture is held to the CPU twin: along the camera's ray through a
+   pixel the twin meets what was drawn there, at the distance it was drawn, and a second technique's wall hides exactly
+   what is behind it. On an RTX 5070 Ti Laptop at 1920 x 1080, offscreen, the sponge costs about 2.5 ms a frame from any
+   of three places, and a Mandelbulb filling the view 44. What it found is in docs/TODO.md.
 5. **Meshes and fractals in one depth.** A mesh technique sharing material and light; a fractal in a clip shell beside
    a mesh, `ClipDepth` agreeing.
 6. **game-window (plan 1): a game with an overlay.** A full-bleed pane, a HUD and a menu over it, driven by
@@ -702,9 +710,10 @@ Where *The engine's basics* fall in it:
    generalise from.
 2. **An engine-owned frame (window plan 2).** It needs a `Gui` tree driven by a host other than `GuiApp`; that is
    vexelray-gui's to plan, and only worth it if the sampling pass costs.
-3. **Per-frame numbers.** `TechniqueView.PARAMS` is 32 floats. Grow it, or put the camera and lights in a bound buffer.
-4. **A technique of many objects.** One march over a dispatcher of every object, culled by bounds, or one technique
-   per kind of object; and where the bounding structure is built (a job, the world lane, the GPU).
+3. **Per-frame numbers.** Settled at step 4: a camera is a motor, 7 of the 32 floats of `TechniqueView.PARAMS`, its lens
+   is fixed in the shader, and lights are in the world's tables. What moves by the hundred goes in a bound buffer.
+4. **A technique of many objects.** Step 4 took one march over every object, each asked at every step of every ray: right
+   for a few. Culling by bounds, and where the bounding structure is built (a job, the world lane, the GPU), are open.
 5. **Who owns the field contract.** The world's fields and vexelray-sim-physics' static boundaries are the same idea.
    One contract, in vexelray-surface or a shared module, rather than one per repo.
 6. **Precision at depth.** A floating origin per region is cheap; a fractal zoomed past single precision needs more

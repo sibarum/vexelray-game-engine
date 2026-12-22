@@ -3,8 +3,6 @@
 Known gaps. An entry is deleted when it is done, not ticked. The order of work is in
 [architecture.md](architecture.md); this is what is noticed along the way.
 
-- [ ] **`TechniqueView.PARAMS` is 32 floats** (vexelray-gui-core). A camera is 16. Decide whether it grows or the camera
-      crosses as a bound buffer (architecture.md, open question 3) before game-pane's first picture.
 - [ ] **No `Gui` tree as a technique.** A game drawing its own frame (window plan 2) and a GUI on a surface in the world
       both need vexelray-gui to drive layout, input and the frame from a host other than `GuiApp`. Not needed for plan 1.
       Layout, painting and input are public already; the frame's pacing, focus and popups are not (architecture.md,
@@ -76,7 +74,7 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       nothing checks it. A source that said how far it reaches would let the table work it out.
 - [ ] **`Light.of(Shading)` with a style.** vexelray-shader's lights have their numbers in their code, so each is a
       composition of its own. `CoreWorld.SUN` reads its numbers from the table but is Lambert only; a light that uses
-      roughness and metal (vastir-pbr) is wanted before the first picture.
+      roughness and metal (vastir-pbr) is wanted: the first picture is matt all over.
 - [ ] **How fast the CPU twin is** (game-fractal, `Twin`). Measured once on 2026-12-22, on a JVM without Graal's compiler: 0.5 us
       a question for a sphere, 2.1 for a sponge of 4 levels, 4.3 to 5.5 for a power 8 bulb of 4 and 8 iterations; a ray
       at the bulb to 0.01 takes 0.2 ms, the worst of 40 0.5. Enough for a character and some picks, not for a crowd.
@@ -92,15 +90,31 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       or the footing asked of it is too strict for ground this rough.
 - [ ] **A body's side has gaps** (game-character, `Walker`): it is balls a radius apart, so a sharp edge gets up to a
       seventh of the radius in between two of them.
-- [ ] **A Mandelbulb's proved step costs a march** (game-fractal). In a trial a ray took about 4 times the steps of the usual
-      half-estimate march, and one that grazes took thousands. Right for collision. For the picture, measure at step 4
-      whether the renderer wants a looser step, and make it the marcher's choice, since the source's promise is not to
-      be loosened. A cap on steps is the marcher's too; `Twin.cast` has none.
+- [ ] **A Mandelbulb is too dear to fill the view** (game-fractal, game-render). Measured once on 2026-12-22, offscreen at
+      1920 x 1080 on an RTX 5070 Ti Laptop, power 8 and 8 iterations: 12 ms whole and 44 ms close up with 192 steps a ray,
+      6 and 21 with 96, where a sponge of 5 levels is 2.5 either way. Its proved step is about a quarter of the usual
+      half-estimate, which is right for collision and not needed for a picture. A looser step is the marcher's to take
+      (`March`), never the source's promise to loosen; iterations by footprint (step 8) are the other half. `Twin.cast` has no
+      cap on steps at all.
+- [ ] **Far detail shimmers, and edges are jagged** (game-render). A pixel is one ray, and a sponge has all its levels at any
+      distance. Levels by footprint are step 8's; nothing is planned for edges.
+- [ ] **No shadows** (game-render). A light reaches the inside of a sponge as it does the outside, so a corridor is lit as if
+      it had no roof. The pipeline's place for them is step 5's.
+- [ ] **A technique's world never changes** (game-render, `WorldTechnique`). Its tables are uploaded once. Objects that move
+      need the buffer written per frame in flight, or fed from the world's lane.
+- [ ] **A march asks every object at every step** (game-render, `WorldShader`). Fine for the demo's two. Culling is open
+      question 4.
+- [ ] **A technique's GPU time is not told in a game** (vexelray-engine-embedded, `DrawTimes`): it reports only once a compute
+      context on the device has calibrated its clock, and a game with no compute has none. The step 4 timings were made
+      offscreen by hand.
+- [ ] **An idle game still turns the window's loop** (game-demo). With nobody moving no frame is drawn, but `ottermate frames`
+      shows the loop waking about 60 times a second, half a millisecond each. Not looked into: likely the world's own beat,
+      a `Timer` message on the bus. A world at rest could also ask for none.
 - [ ] **A Mandelbulb cannot morph between powers** (game-fractal). A power that is not whole tears it along a half plane, so
       only the whole part counts, and `iterations` and `levels` step too. A fractal that breathes (step 8) needs a
       parameter that moves it whole: a Julia constant, a turn in the iteration.
-- [ ] **The rest of the stack is on supirvast 0.2.4** in its installed jars and in vexelray-gui's and
-      vexelray-framework's poms, while this repo needs 0.2.5 for vast. The tests here pass across the two; bring the
-      others up before step 4 puts them all in one application.
+- [ ] **Two supirvast versions in the stack's poms**: vexelray is on 0.2.5 as this repo is, vexelray-gui and vexelray-framework
+      still on 0.2.4. An application here gets 0.2.5 alone, since the parent pom pins every artifact, and runs; its
+      `runtime.stack` warning lists what was built against what. Bring the other two up.
 - [ ] **The style types live in vexelray-canvas** (`StyleLayout`, `StyleView`, `@Style`, `Look.Use`), which this repo's 3D
       host depends on for nothing else. There are two hosts to lift them from now (open question 1).

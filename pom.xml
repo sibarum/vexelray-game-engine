@@ -40,6 +40,8 @@
         <!-- A game in a window of its own: the world's techniques full-window, with a vexelray-gui overlay drawn as the
              last technique. -->
         <module>vexelray-game-window</module>
+        <!-- The first game: a Menger sponge to walk through. -->
+        <module>vexelray-game-demo</module>
     </modules>
 
     <properties>
@@ -52,6 +54,7 @@
         <vexelray.fields.version>0.2.1-SNAPSHOT</vexelray.fields.version>
         <vexelray.gui.version>0.2.1-SNAPSHOT</vexelray.gui.version>
         <vexelray.framework.version>0.2.1-SNAPSHOT</vexelray.framework.version>
+        <tactroller.version>1.4-SNAPSHOT</tactroller.version>
         <kronometer.version>1.4-SNAPSHOT</kronometer.version>
         <atchung.version>1.5-SNAPSHOT</atchung.version>
 
@@ -143,6 +146,29 @@
                 <version>${supirvast.version}</version>
             </dependency>
 
+            <!-- What the rest of the stack brings along at the version it was built with: one supirvast in an application,
+                 not two. -->
+            <dependency>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>vastir-ffi</artifactId>
+                <version>${supirvast.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>vastir-vulkan</artifactId>
+                <version>${supirvast.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>vastir-vulkan-windows</artifactId>
+                <version>${supirvast.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>vastir-vulkan-linux</artifactId>
+                <version>${supirvast.version}</version>
+            </dependency>
+
             <!-- The engine: surfaces compiled to marchable fields, shading, and the techniques that draw them. -->
             <dependency>
                 <groupId>dev.vexelray</groupId>
@@ -167,6 +193,16 @@
             <dependency>
                 <groupId>dev.vexelray</groupId>
                 <artifactId>vexelray-engine-api</artifactId>
+                <version>${vexelray.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.vexelray</groupId>
+                <artifactId>vexelray-engine-vulkan-api</artifactId>
+                <version>${vexelray.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.vexelray</groupId>
+                <artifactId>vexelray-engine-embedded</artifactId>
                 <version>${vexelray.version}</version>
             </dependency>
             <dependency>
@@ -273,6 +309,20 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.5.2</version>
+                </plugin>
+                <!-- A module with ShaderSources lowers them to SPIR-V into its jar, so nothing lowers at startup. -->
+                <plugin>
+                    <groupId>dev.supirvast</groupId>
+                    <artifactId>supirvast-maven-plugin</artifactId>
+                    <version>${supirvast.version}</version>
+                    <executions>
+                        <execution>
+                            <id>precompile-shaders</id>
+                            <goals>
+                                <goal>compile-shaders</goal>
+                            </goals>
+                        </execution>
+                    </executions>
                 </plugin>
             </plugins>
         </pluginManagement>

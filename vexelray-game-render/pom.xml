@@ -20,6 +20,10 @@
     <dependencies>
         <dependency>
             <groupId>dev.vexelray.game</groupId>
+            <artifactId>vexelray-game-math</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>dev.vexelray.game</groupId>
             <artifactId>vexelray-game-core</artifactId>
         </dependency>
         <dependency>
@@ -34,6 +38,11 @@
             <groupId>dev.vexelray</groupId>
             <artifactId>vexelray-engine-api</artifactId>
         </dependency>
+        <!-- A technique on Vulkan: the device behind a TechniqueContext. -->
+        <dependency>
+            <groupId>dev.vexelray</groupId>
+            <artifactId>vexelray-engine-vulkan-api</artifactId>
+        </dependency>
         <dependency>
             <groupId>dev.vexelray</groupId>
             <artifactId>vexelray-technique-sdf</artifactId>
@@ -42,5 +51,27 @@
             <groupId>dev.vexelray</groupId>
             <artifactId>vexelray-technique-mesh</artifactId>
         </dependency>
+
+        <!-- The picture is held to the CPU twin's answer, drawn into a target nobody presents. -->
+        <dependency>
+            <groupId>dev.vexelray.game</groupId>
+            <artifactId>vexelray-game-fractal</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>dev.vexelray</groupId>
+            <artifactId>vexelray-engine-embedded</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The shaders lowered to SPIR-V into the jar. -->
+            <plugin>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>supirvast-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
 </project>
