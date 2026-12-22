@@ -53,6 +53,18 @@
 
     <build>
         <plugins>
+            <!-- The harness that runs a function on the CPU and the GPU, for the modules that add shadelets. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- Each shadelet's style is a @Style record; the processor writes its layout and table writers. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

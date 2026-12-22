@@ -34,13 +34,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * device, on the GPU as SPIR-V; the two must agree. A caller judges what comes back, the CPU's, against arithmetic of
  * its own.
  */
-final class Backends {
+public final class Backends {
 
-    static final Buffer OUT = new Buffer("out", 0, F32);
-    static final Buffer TABLES = new Buffer("tables", 1, F32);
-    static final Buffer ROWS = new Buffer("rows", 2, F32);
+    public static final Buffer OUT = new Buffer("out", 0, F32);
+    public static final Buffer TABLES = new Buffer("tables", 1, F32);
+    public static final Buffer ROWS = new Buffer("rows", 2, F32);
 
-    static final boolean GPU = new VulkanCompute().isAvailable();
+    public static final boolean GPU = new VulkanCompute().isAvailable();
 
     private Backends() {
     }
@@ -52,7 +52,7 @@ final class Backends {
      * @param module    every function the call may reach, {@code function} included
      * @param tolerance the most the GPU may differ from the CPU, absolutely
      */
-    static float[][] call(String name, Function function, List<Function> module, float[] tables, double tolerance,
+    public static float[][] call(String name, Function function, List<Function> module, float[] tables, double tolerance,
                           float[]... rows) {
         int stride = rows[0].length;
         List<Expr> arguments = new ArrayList<>();

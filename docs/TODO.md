@@ -69,8 +69,16 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **`Light.of(Shading)` with a style.** vexelray-shader's lights have their numbers in their code, so each is a
       composition of its own. `CoreWorld.SUN` reads its numbers from the table but is Lambert only; a light that uses
       roughness and metal (vastir-pbr) is wanted before the first picture.
-- [ ] **How fast the CPU twin is.** vast runs a shadelet on Truffle, which without Graal's compiler is an interpreter.
-      Not measured. Step 3's twin answers gameplay, so measure `distanceAt` there before collision leans on it.
+- [ ] **How fast the CPU twin is** (game-fractal, `Twin`). Measured once on 2026-12-22, on a JVM without Graal's compiler: 0.5 us
+      a question for a sphere, 2.1 for a sponge of 4 levels, 4.3 to 5.5 for a power 8 bulb of 4 and 8 iterations; a ray
+      at the bulb to 0.01 takes 0.2 ms, the worst of 40 0.5. Enough for a character and some picks, not for a crowd.
+- [ ] **A Mandelbulb's proved step costs a march** (game-fractal). In a trial a ray took about 4 times the steps of the usual
+      half-estimate march, and one that grazes took thousands. Right for collision. For the picture, measure at step 4
+      whether the renderer wants a looser step, and make it the marcher's choice, since the source's promise is not to
+      be loosened. A cap on steps is the marcher's too; `Twin.cast` has none.
+- [ ] **A Mandelbulb cannot morph between powers** (game-fractal). A power that is not whole tears it along a half plane, so
+      only the whole part counts, and `iterations` and `levels` step too. A fractal that breathes (step 8) needs a
+      parameter that moves it whole: a Julia constant, a turn in the iteration.
 - [ ] **The rest of the stack is on supirvast 0.2.4** in its installed jars and in vexelray-gui's and
       vexelray-framework's poms, while this repo needs 0.2.5 for vast. The tests here pass across the two; bring the
       others up before step 4 puts them all in one application.

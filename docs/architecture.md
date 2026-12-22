@@ -3,8 +3,8 @@
 Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded) and 2026-11-23 (*The
 runtime underneath*) and 2026-11-29 (step 1 built; the runtime's Q15 and BQ10 ruled) and 2026-12-20 (*The engine's
 basics*) and 2026-12-21 (*What the basics left out*, `.vxa` as the package; step 2 built) and
-2026-12-22 (entities as parts and columns built). Step 1 is built in game-core and step 2 in game-shadelets; the other
-modules are empty. This is the plan for what goes in them, in what order, and what each needs from the rest of the
+2026-12-22 (entities as parts and columns, and step 3, built). Steps 1 to 3 are built, in game-core, game-shadelets and
+game-fractal; the other modules are empty. This is the plan for what goes in them, in what order, and what each needs from the rest of the
 stack. Nothing here is decided until it is built or ruled; the open questions are at the end.
 
 ## The ask
@@ -34,7 +34,7 @@ The author's, 2026-11-15:
 | `vexelray-game-core` | The world as data: what is in it, a step as messages, the clocks. No device, no window | kronometer, atchung |
 | `vexelray-game-scene` | What the world holds, loaded at run time: scenes, regions, residency, the loader's budgets. No device | game-core |
 | `vexelray-game-shadelets` | The 3D host for shadelets: the world's uber shader, its roles and injection points | vastir, vexelray-shader, vexelray-canvas (its style records) |
-| `vexelray-game-fractal` | Fractals as shadelets, their level of detail, and their CPU twin | game-shadelets, vexelray-fields-fractal |
+| `vexelray-game-fractal` | Fractals as shadelets, their level of detail, and their CPU twin | game-shadelets, vexelray-fields-fractal, vast |
 | `vexelray-game-render` | The world drawn, as `RenderTechnique`s. Knows neither a pane nor a window | game-core, game-scene, game-shadelets, technique-sdf, technique-mesh |
 | `vexelray-game-pane` | A game in a vexelray-gui application | game-render, vexelray-gui, framework-api |
 | `vexelray-game-window` | A game in a window of its own, with a vexelray-gui overlay | game-render, technique-canvas, vexelray-gui, framework-api |
@@ -188,7 +188,8 @@ them art and not a screensaver.
 
 - **Distance estimators as sources.** Mandelbulb, Mandelbox, Menger, Sierpinski and kaleidoscopic IFS, Kleinian and
   other inversion fractals, Julia sets in quaternions. Each declares its step factor, since many overestimate. That is
-  the question `vexelray/docs/clip-shells.md` left open, and it is answered here per shadelet.
+  the question `vexelray/docs/clip-shells.md` left open, and it is answered here per shadelet, and per point: no
+  constant is honest for a Mandelbulb, whose estimate was measured to overshoot by 500 times, rarely.
 - **Bounded by clip shells.** A fractal is marched only inside a mesh that holds it, rasterised first, so it is culled,
   depth-sorted and sized like a mesh. `clip-shells.md` prototyped this with a Menger sponge
   (`MengerShellTechnique`, test code in `vexelray-technique-mesh`); here it is promoted to the way every fractal is
@@ -616,6 +617,12 @@ Each step ends in a test or a picture. The first two need no device.
    more than one object to a ray, wait for step 4 (open question 4). What it found is in docs/TODO.md.
 3. **game-fractal: one fractal, both ways.** A Menger sponge and a Mandelbulb as sources, with step factors and an
    orbit trap; the CPU twin answering where the surface is, judged against known geometry.
+   **Built 2026-12-22**: `Fractals` (`MENGER`, `MANDELBULB`, and `ORBIT`, a material that reads their traps) and `Twin`
+   (an object's distance, normal and a ray's first hit, over the tables the GPU is given). A fractal here is **a solid
+   with an exact definition at a stated detail**, so the tests ask the definition: the sponge against a grid of little
+   cubes, the bulb against its orbit in doubles. The sponge's distance never overshoots. The bulb's step is proved at
+   each point, by bounding how far a ball about it can spread through the iteration. CPU and GPU agree to 5e-6 on the
+   sponge and 5e-3 on a power 8 bulb of 6 iterations. What it found is in docs/TODO.md.
 4. **game-render and game-pane: the first picture.** The composition lowered to SPIR-V at build time, marched by a
    technique in a `TechniquePane` in a small framework application; the camera through `@Draw`.
 5. **Meshes and fractals in one depth.** A mesh technique sharing material and light; a fractal in a clip shell beside

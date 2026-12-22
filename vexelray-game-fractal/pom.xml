@@ -27,10 +27,42 @@
             <groupId>dev.vexelray.fields</groupId>
             <artifactId>vexelray-fields-fractal</artifactId>
         </dependency>
+        <!-- The CPU twin runs the shadelets a game draws with, in the game: not only in tests. -->
         <dependency>
             <groupId>dev.supirvast</groupId>
             <artifactId>vast</artifactId>
+        </dependency>
+        <!-- Its harness: the same function on the CPU and the GPU. -->
+        <dependency>
+            <groupId>dev.vexelray.game</groupId>
+            <artifactId>vexelray-game-shadelets</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Each shadelet's style is a @Style record; the processor writes its layout and table writers. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>dev.vexelray</groupId>
+                            <artifactId>vexelray-shadelet-codegen</artifactId>
+                            <version>${vexelray.version}</version>
+                        </path>
+                        <path>
+                            <groupId>dev.vexelray</groupId>
+                            <artifactId>vexelray-canvas</artifactId>
+                            <version>${vexelray.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>
