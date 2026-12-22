@@ -22,6 +22,7 @@ Part of the [VexelRay](https://sibarum.github.io/) stack. Building an applicatio
 | `vexelray-game-scene` | Scenes and progressive loading: regions, residency, budgets. No device |
 | `vexelray-game-shadelets` | The 3D host for shadelets: the world's uber shader |
 | `vexelray-game-fractal` | Fractals as shadelets, their level of detail, and their CPU twin |
+| `vexelray-game-character` | Bodies that walk the world's surfaces, fractals included. No device |
 | `vexelray-game-render` | The world drawn, as techniques; knows no host |
 | `vexelray-game-pane` | A game in a vexelray-gui application |
 | `vexelray-game-window` | A game in a window of its own, with a vexelray-gui overlay |
@@ -29,7 +30,8 @@ Part of the [VexelRay](https://sibarum.github.io/) stack. Building an applicatio
 ## Status
 
 **Early.** `vexelray-game-core` steps, saves and restores a world headless and `vexelray-game-shadelets` has the 3D
-roles, with a Menger sponge and a Mandelbulb in `vexelray-game-fractal`; the other modules are empty. [docs/architecture.md](docs/architecture.md) is the plan: what goes in each, the order of work, and the open questions. [docs/TODO.md](docs/TODO.md) is what is known to be missing.
+roles, with a Menger sponge and a Mandelbulb in `vexelray-game-fractal` and a body that walks them in
+`vexelray-game-character`; the other modules are empty. [docs/architecture.md](docs/architecture.md) is the plan: what goes in each, the order of work, and the open questions. [docs/TODO.md](docs/TODO.md) is what is known to be missing.
 
 ## Building
 

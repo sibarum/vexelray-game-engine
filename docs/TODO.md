@@ -72,6 +72,18 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **How fast the CPU twin is** (game-fractal, `Twin`). Measured once on 2026-12-22, on a JVM without Graal's compiler: 0.5 us
       a question for a sphere, 2.1 for a sponge of 4 levels, 4.3 to 5.5 for a power 8 bulb of 4 and 8 iterations; a ray
       at the bulb to 0.01 takes 0.2 ms, the worst of 40 0.5. Enough for a character and some picks, not for a crowd.
+- [ ] **A walking body costs a quarter of a millisecond a step** (game-character). Measured once on 2026-12-22, on a JVM
+      without Graal's compiler: on a sponge of 4 levels a median of 0.25 to 0.35 ms, 1 to 1.7 at the 99th in a hundred,
+      the worst 4.5. Fine for a few. A crowd wants fewer questions, and a twin that answers several points in one call.
+- [ ] **Up is y** (game-character). Walking around a bulb as around a planet needs an up that turns, which waits for
+      game-math's rotors.
+- [ ] **A body does not feel the ground move, nor other bodies** (game-character). It comes out of a solid that moved
+      into it, but is not carried by one it stands on, and two bodies pass through each other.
+- [ ] **A Mandelbulb is mostly too steep to walk** (game-character). At 20 times a unit, a body with a slope of 50 degrees
+      spent 40 percent of a test's steps in the air, its first fall included. Not looked into: whether it is the shape,
+      or the footing asked of it is too strict for ground this rough.
+- [ ] **A body's side has gaps** (game-character, `Walker`): it is balls a radius apart, so a sharp edge gets up to a
+      seventh of the radius in between two of them.
 - [ ] **A Mandelbulb's proved step costs a march** (game-fractal). In a trial a ray took about 4 times the steps of the usual
       half-estimate march, and one that grazes took thousands. Right for collision. For the picture, measure at step 4
       whether the renderer wants a looser step, and make it the marcher's choice, since the source's promise is not to

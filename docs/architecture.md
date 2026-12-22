@@ -35,6 +35,7 @@ The author's, 2026-11-15:
 | `vexelray-game-scene` | What the world holds, loaded at run time: scenes, regions, residency, the loader's budgets. No device | game-core |
 | `vexelray-game-shadelets` | The 3D host for shadelets: the world's uber shader, its roles and injection points | vastir, vexelray-shader, vexelray-canvas (its style records) |
 | `vexelray-game-fractal` | Fractals as shadelets, their level of detail, and their CPU twin | game-shadelets, vexelray-fields-fractal, vast |
+| `vexelray-game-character` | Bodies that walk the world's surfaces, fractals included. No device | game-core, game-fractal |
 | `vexelray-game-render` | The world drawn, as `RenderTechnique`s. Knows neither a pane nor a window | game-core, game-scene, game-shadelets, technique-sdf, technique-mesh |
 | `vexelray-game-pane` | A game in a vexelray-gui application | game-render, vexelray-gui, framework-api |
 | `vexelray-game-window` | A game in a window of its own, with a vexelray-gui overlay | game-render, technique-canvas, vexelray-gui, framework-api |
@@ -567,7 +568,14 @@ would need determinism across machines. Which, or neither, is open question 18.
 - **A character controller, early.** Walking on a fractal is the headline meeting gameplay, and it is hard: the surface
   has no smallest feature and no dependable normal. Proposed: a body meets the fractal at a **fixed detail of its own
   size**, not at the detail drawn, so the ground does not change as the camera nears. Then what is stood on and what is
-  seen differ by a known amount. It is prototyped right after step 3, on the CPU, before more is built on the promise.
+  seen differ by a known amount.
+  **Built 2026-12-22**: `Walking`, a behaviour over three parts (`Walker`, `Steer`, `Stance`), on a `Ground` asked of the
+  twin. A body is a column of balls, and a place is kept only if they fit there by the ground's distance.
+  On the sponge **the fixed detail comes by itself**: a hole narrower than the body does not change the distance at the
+  body's radius, so sponges of 3 and 8 levels were walked to the last bit alike by a body wider than the fourth level's
+  holes. Such ground needs no coarser copy. On a source whose distance is an estimate (the bulb) only the middles of the
+  balls are proved to stay out. No normal is trusted: one suggests a way out, and whether a body stands is found by
+  letting it down a little and seeing whether it sinks.
 - **Cameras**: follow, orbit, first person, cuts and blends, kept out of walls by the CPU twin.
 - **Shadows and indirect light**: a mesh shadows a fractal and the reverse. Shadow maps with shells and marched soft
   shadows are both possible, and ambient occlusion comes cheaply from a distance field. It is a pass and a role, and
@@ -644,7 +652,8 @@ Where *The engine's basics* fall in it:
   are among its tests. **Built 2026-12-22**, prefabs excepted: a part's fields have names an override can use
   (`position.x`), and the rest waits for assets.
 - **The character controller** right after step 3, as a headless test: a body walks a Menger sponge and does not fall
-  through, stick or jitter.
+  through, stick or jitter. **Built 2026-12-22** (*What most games need*): held to the sponge's own definition, not to the
+  distance it walks by. What it found is in docs/TODO.md.
 - **The first game** from step 4, and every step after it ends in it. **GPU timings** and the pipeline's place for
   shadows start there too.
 - **Instance batching** and **the pipeline as data** with steps 4 and 5, since the first picture is drawn through them.

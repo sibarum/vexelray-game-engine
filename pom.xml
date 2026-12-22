@@ -27,6 +27,8 @@
         <!-- Fractals as shadelets: distance estimators, orbit traps, fractal detail on surfaces, and the CPU twin the
              game asks where a fractal is. The headline. -->
         <module>vexelray-game-fractal</module>
+        <!-- Bodies that walk the world's own surfaces, fractals included. No device. -->
+        <module>vexelray-game-character</module>
         <!-- The world drawn: the techniques that march the fields and raster the meshes into one depth. Host-agnostic:
              it knows neither a pane nor a window. -->
         <module>vexelray-game-render</module>
@@ -75,6 +77,11 @@
             <dependency>
                 <groupId>dev.vexelray.game</groupId>
                 <artifactId>vexelray-game-fractal</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.vexelray.game</groupId>
+                <artifactId>vexelray-game-character</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
