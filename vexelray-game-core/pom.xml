@@ -26,5 +26,11 @@
             <groupId>sibarum.atchung</groupId>
             <artifactId>atchung-core</artifactId>
         </dependency>
+        <!-- Only to test that a placement is a part; nothing in core places anything yet. -->
+        <dependency>
+            <groupId>dev.vexelray.game</groupId>
+            <artifactId>vexelray-game-math</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

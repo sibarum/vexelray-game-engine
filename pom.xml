@@ -17,6 +17,8 @@
     </description>
 
     <modules>
+        <!-- Transforms: rotors, motors and their logarithms. The JDK only. -->
+        <module>vexelray-game-math</module>
         <!-- The world as data: what is in it, the step as messages, the clocks. No engine, no window, no device. -->
         <module>vexelray-game-core</module>
         <!-- What the world holds, loaded at run time: scenes, regions, residency, the loader's budgets. No device. -->
@@ -59,6 +61,11 @@
     <dependencyManagement>
         <dependencies>
             <!-- This repository's own modules: children reference these without a version. -->
+            <dependency>
+                <groupId>dev.vexelray.game</groupId>
+                <artifactId>vexelray-game-math</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>dev.vexelray.game</groupId>
                 <artifactId>vexelray-game-core</artifactId>

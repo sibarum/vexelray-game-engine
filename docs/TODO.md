@@ -5,9 +5,14 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 
 - [ ] **`TechniqueView.PARAMS` is 32 floats** (vexelray-gui-core). A camera is 16. Decide whether it grows or the camera
       crosses as a bound buffer (architecture.md, open question 3) before game-pane's first picture.
-- [ ] **No `Gui` tree as a technique.** A game drawing its own frame (window plan 2) needs vexelray-gui to drive layout,
-      input and the frame from a host other than `GuiApp`. Not needed for plan 1; write it up in vexelray-gui if plan 2
-      is taken.
+- [ ] **No `Gui` tree as a technique.** A game drawing its own frame (window plan 2) and a GUI on a surface in the world
+      both need vexelray-gui to drive layout, input and the frame from a host other than `GuiApp`. Not needed for plan 1.
+      Layout, painting and input are public already; the frame's pacing, focus and popups are not (architecture.md,
+      *A GUI in the world*). Write it up in vexelray-gui.
+- [ ] **`Panel` has no roll for its camera** (vexelray, technique-panel): it takes a yaw and a pitch. A camera that is a
+      motor needs `viewBasis` from a placement.
+- [ ] **A material cannot read a picture** (game-shadelets). Its roles are given numbers only. Wanted for a GUI drawn
+      through a texture, and for any textured mesh by step 5.
 - [ ] **Bulk data cannot cross a lane** (vexelray-framework, T2.4): a payload may hold primitives, records and immutable
       collections, not a `float[]` or a `ByteBuffer`. A mesh or texture loaded by a job cannot reach the world as a
       message. Needs a deeply immutable bulk type, or a handle the processor treats as shareable as it does a feed.
@@ -58,9 +63,12 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       machines (architecture.md, open question 17).
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
       this repo's fractal CPU twin. One contract, one owner (open question 5).
-- [ ] **An object cannot turn** (game-shadelets). Its record is a position and an even scale. Rotation waits for
-      game-math's rotors (architecture.md, *The engine's basics*), and is then fields in the record and a line in
-      `WorldComposition.toLocal`, with `CODE_REVISION` moved. Normals come from the distance, so they follow.
+- [ ] **An object cannot turn** (game-shadelets). Its record is a position and an even scale. A turn is now a
+      game-math `Rotor`: four fields in the record and a line in `WorldComposition.toLocal`, with `CODE_REVISION` moved. Normals come from the distance, so they follow.
+- [ ] **No placement part** (game-core). game-math has the motor; the part, and placing children by their `Parent` once a
+      step, are not written. `Stance` (game-character) holds a position of its own until then.
+- [ ] **No icosian turns** (game-math): the exact snaps for the editor and for a fractal's folds (architecture.md,
+      *Transforms*).
 - [ ] **No smooth union, repeat or displacement** (game-shadelets). Repeat is a `Domain` like fold. Displacement is a
       `Reshape` that must cut its step. Smooth union joins two sources, and a look has one: either a look holds a small
       tree, or union is between objects and belongs to the march (open question 4).
@@ -75,8 +83,8 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **A walking body costs a quarter of a millisecond a step** (game-character). Measured once on 2026-12-22, on a JVM
       without Graal's compiler: on a sponge of 4 levels a median of 0.25 to 0.35 ms, 1 to 1.7 at the 99th in a hundred,
       the worst 4.5. Fine for a few. A crowd wants fewer questions, and a twin that answers several points in one call.
-- [ ] **Up is y** (game-character). Walking around a bulb as around a planet needs an up that turns, which waits for
-      game-math's rotors.
+- [ ] **Up is y** (game-character). Walking around a bulb as around a planet needs an up that turns: a direction in
+      the `Stance`, and `Walking` written against it and not y.
 - [ ] **A body does not feel the ground move, nor other bodies** (game-character). It comes out of a solid that moved
       into it, but is not carried by one it stands on, and two bodies pass through each other.
 - [ ] **A Mandelbulb is mostly too steep to walk** (game-character). At 20 times a unit, a body with a slope of 50 degrees

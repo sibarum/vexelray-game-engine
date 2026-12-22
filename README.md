@@ -18,6 +18,7 @@ Part of the [VexelRay](https://sibarum.github.io/) stack. Building an applicatio
 
 | Module | What it is |
 | --- | --- |
+| `vexelray-game-math` | Turns as rotors, placements as motors. The JDK only |
 | `vexelray-game-core` | The world as data, a step as messages, the clocks. No device, no window |
 | `vexelray-game-scene` | Scenes and progressive loading: regions, residency, budgets. No device |
 | `vexelray-game-shadelets` | The 3D host for shadelets: the world's uber shader |

@@ -7,6 +7,8 @@ game-character walks a body over the sponge.
 
 **The layering is the design; keep it.**
 
+- `vexelray-game-math` depends on the JDK only. A turn is a rotor and a placement a motor: no Euler angles, no
+  quaternions in an API, no stored matrices.
 - `vexelray-game-core`, `vexelray-game-scene` and `vexelray-game-shadelets` never depend on a device, a window or a
   GUI. A world steps, a scene streams and a shadelet runs in a plain JUnit test.
 - **The framework declares the machinery; the world holds the content.** Lanes, topics, services and the overlay's

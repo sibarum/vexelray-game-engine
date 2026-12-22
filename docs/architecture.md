@@ -31,6 +31,7 @@ The author's, 2026-11-15:
 
 | Module | What it is | Depends on |
 | --- | --- | --- |
+| `vexelray-game-math` | Turns as rotors, placements as motors, and the ways between them | the JDK |
 | `vexelray-game-core` | The world as data: what is in it, a step as messages, the clocks. No device, no window | kronometer, atchung |
 | `vexelray-game-scene` | What the world holds, loaded at run time: scenes, regions, residency, the loader's budgets. No device | game-core |
 | `vexelray-game-shadelets` | The 3D host for shadelets: the world's uber shader, its roles and injection points | vastir, vexelray-shader, vexelray-canvas (its style records) |
@@ -48,7 +49,6 @@ Modules that will come, and are not made until there is code for them:
 
 | Later | What for |
 | --- | --- |
-| `vexelray-game-math` | Transforms: rotors and motors, exact icosian turns, the editor's snaps. Below game-core; no device (*Transforms*) |
 | `vexelray-game-physics` | The bridge to vexelray-sim-physics: bodies and fluids meeting the world's fields, fractals included (*Fractals*, the CPU twin) |
 | `vexelray-game-audio` | Spatial audio: emitters, listeners, propagation through the world's fields and portals, reverb zones, the mixer and its DSP. The DSP is device-free; output is vexelray-audio (*Audio*) |
 | `vexelray-game-anim` | Armatures, clips, blending and skinning; poses on the CPU, skinning on the GPU (*Animation*) |
@@ -140,9 +140,30 @@ Two ways, and the plan is to take the first and measure before taking the second
 `game-window` starts as (1), so the overlay works on day one and both hosts share every line below them. (2) is
 worth building only when the sampling pass measures as a cost, or when exclusive fullscreen is wanted.
 
-**A third case comes free:** a GUI drawn *into* the world, on a surface in it (a terminal on a wall, a map on a
-table). That is `technique-panel`'s canvas-on-a-plane, depth-tested, and wants nothing new but input routed through
-the plane (a ray from the camera, hit against the panel's quad).
+### A GUI in the world
+
+A third case, beside the pane and the overlay: a vexelray-gui tree *in* the scene, on a surface of it (a terminal on a
+wall, a map on a table). There are two ways, and a game may want both:
+
+- **On a plane, as shapes.** `technique-panel` draws a canvas on a plane in the scene, tested against its depth, sharp at
+  any distance because there is no texture. It is not lit by the world. The default for a screen meant to be read.
+- **Through a texture.** The tree is drawn into a target that a material samples, so it can lie on a curved or moving
+  surface and take the world's light. It has a resolution, wants mip levels, and costs a pass whenever it changes.
+
+A canvas on a plane exists. A widget tree there does not, though its parts are public in vexelray-gui: a tree lays itself
+out for a size it is given (`Seams.frame`), is painted onto any canvas (`TreeRenderer.emit`), and hears input on a topic of
+its own (`Gui.input`). What is missing is what `GuiApp` does around them for a window: when a frame is owed, focus and
+the keyboard, popups. That is the same work as window plan 2, and vexelray-gui's to own. Input is a ray from the camera,
+hit against the surface and published in the tree's own pixels.
+
+So that neither way is closed off, step 4 keeps to this:
+
+- **One camera value** that every technique is given, a panel's included: its placement, its lens and its `ClipDepth`.
+  `Panel` takes a camera's yaw and pitch and no roll, so it needs a form that takes a placement.
+- **The camera's ray through a pixel is asked on the CPU**, by the same numbers the march uses. Picking needs it too.
+- **The scene has a depth other techniques test**, and passes have an order: a screen in the world comes after the march,
+  and whether before or after fog and tone is said by the pipeline and not by accident.
+- **A material can read a picture.** The roles have no such input today; the binding is by name, as feeds are.
 
 ## One uber shader for the world
 
@@ -346,7 +367,7 @@ The plan is **one model written two ways, the author's and the machine's**:
 - **A snapshot is the world's own arrays**, copied only when the world next writes one, so a column nothing changes is
   shared from step to step.
 
-The engine's own parts so far are `Parent` and `Lasting`. A transform waits for game-math. Systems
+The engine's own parts so far are `Parent` and `Lasting`. A placement part, resolved down the parents, can now follow. Systems
 running in parallel is still open question 8: columns make it possible, the lanes decide whether it is allowed.
 
 ### Transforms (game-math)
@@ -373,6 +394,14 @@ Opinionated, as asked: **no quaternions in the API, no Euler angles anywhere, no
 
 game-math sits **below game-core** and depends on nothing but the JDK, so its laws are property tests, and the exact
 ones can be checked against the Lean statements they come from.
+
+**Built 2026-12-22, the icosians excepted**: `Rotor` and `Motor`, and their logarithms `Bivec` and `Screw`, held to a
+geometric product written in the test from its rule alone. What was settled in building it:
+
+- **A motor is kept as a rotor and a vector**, not as the eight numbers of their product. They say the same, and a prefab
+  can override `at.move.x`.
+- **A turn is said by two directions**, from one towards the other (`Rotor.turn(Vec.Z, Vec.X, a)` looks right), so no
+  code depends on the axes' hand. The engine's are x right, y up, z forward, as vexelray's cameras have them.
 
 ### Gamepads (tactroller, game-input)
 
@@ -646,7 +675,8 @@ Each step ends in a test or a picture. The first two need no device.
 
 Where *The engine's basics* fall in it:
 
-- **game-math** before step 4, which needs a camera: rotors, motors and icosian snaps, with property tests.
+- **game-math** before step 4, which needs a camera: rotors and motors, with property tests. **Built 2026-12-22**
+  (*Transforms*). The icosian snaps come with the editor, or with the first fractal folded by them.
 - **Entities as parts and columns** right after step 2, before a world holds anything heavy; step 1's tests are
   rewritten against it. Lasting ids, determinism, and parents and prefabs are settled first, and a save and a replay
   are among its tests. **Built 2026-12-22**, prefabs excepted: a part's fields have names an override can use
