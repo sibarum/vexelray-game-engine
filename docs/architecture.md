@@ -2,9 +2,9 @@
 
 Status: **Proposed 2026-11-15**, revised 2026-11-16 (what is declared and what is loaded) and 2026-11-23 (*The
 runtime underneath*) and 2026-11-29 (step 1 built; the runtime's Q15 and BQ10 ruled) and 2026-12-20 (*The engine's
-basics*) and 2026-12-21 (*What the basics left out*, and `.vxa` as the package). Step 1 is built in game-core;
-the other modules are empty. This is the plan for what goes in them, in what
-order, and what each needs from the rest of the stack. Nothing here is decided until it is built or ruled; the open
+basics*) and 2026-12-21 (*What the basics left out*, and `.vxa` as the package; step 2 built). Step 1 is
+built in game-core and step 2 in game-shadelets; the other modules are empty. This is the plan for what goes in them,
+in what order, and what each needs from the rest of the stack. Nothing here is decided until it is built or ruled; the open
 questions are at the end.
 
 ## The ask
@@ -33,7 +33,7 @@ The author's, 2026-11-15:
 | --- | --- | --- |
 | `vexelray-game-core` | The world as data: what is in it, a step as messages, the clocks. No device, no window | kronometer, atchung |
 | `vexelray-game-scene` | What the world holds, loaded at run time: scenes, regions, residency, the loader's budgets. No device | game-core |
-| `vexelray-game-shadelets` | The 3D host for shadelets: the world's uber shader, its roles and injection points | vastir, vexelray-surface, vexelray-shader |
+| `vexelray-game-shadelets` | The 3D host for shadelets: the world's uber shader, its roles and injection points | vastir, vexelray-shader, vexelray-canvas (its style records) |
 | `vexelray-game-fractal` | Fractals as shadelets, their level of detail, and their CPU twin | game-shadelets, vexelray-fields-fractal |
 | `vexelray-game-render` | The world drawn, as `RenderTechnique`s. Knows neither a pane nor a window | game-core, game-scene, game-shadelets, technique-sdf, technique-mesh |
 | `vexelray-game-pane` | A game in a vexelray-gui application | game-render, vexelray-gui, framework-api |
@@ -590,6 +590,13 @@ Each step ends in a test or a picture. The first two need no device.
    What it found is in docs/TODO.md.
 2. **game-shadelets: the 3D roles on the CPU.** Source, modifier, material, light, composite as vastir functions; one
    composition; the generated dispatcher; agreement of a sphere and a box on the CPU.
+   **Built 2026-12-21**: `WorldShadelet` (the roles; a modifier either moves the point or changes the distance),
+   `WorldLook` and `Environment` (an object's parts; the world's lights and composites), `WorldComposition` (the
+   dispatcher as four functions: `distanceAt`, `normalAt`, `shade`, `composite`), `WorldTable`, and `CoreWorld`'s
+   starting set. Sphere and box agree with arithmetic written out in the test, with vexelray-surface's fields and, where
+   there is a device, with the GPU. A step factor is a promise, `distance * step` never passes the surface, and a
+   twist is held to it. It needed vast to let a kernel's functions read its buffers (supirvast 0.2.5). Marching, and
+   more than one object to a ray, wait for step 4 (open question 4). What it found is in docs/TODO.md.
 3. **game-fractal: one fractal, both ways.** A Menger sponge and a Mandelbulb as sources, with step factors and an
    orbit trap; the CPU twin answering where the surface is, judged against known geometry.
 4. **game-render and game-pane: the first picture.** The composition lowered to SPIR-V at build time, marched by a

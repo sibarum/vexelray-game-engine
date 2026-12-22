@@ -28,8 +28,9 @@ Part of the [VexelRay](https://sibarum.github.io/) stack. Building an applicatio
 
 ## Status
 
-**A scaffold.** The modules exist and are empty. [docs/architecture.md](docs/architecture.md) is the plan: what goes
-in each, the order of work, and the open questions. [docs/TODO.md](docs/TODO.md) is what is known to be missing.
+**Early.** `vexelray-game-core` steps a world headless and `vexelray-game-shadelets` has the 3D roles; the other modules
+are empty. [docs/architecture.md](docs/architecture.md) is the plan: what goes in
+each, the order of work, and the open questions. [docs/TODO.md](docs/TODO.md) is what is known to be missing.
 
 ## Building
 

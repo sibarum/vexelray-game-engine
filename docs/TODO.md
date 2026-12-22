@@ -53,3 +53,21 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       stored as columns; do that right after step 2, and rewrite `WorldTest` against it.
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
       this repo's fractal CPU twin. One contract, one owner (open question 5).
+- [ ] **An object cannot turn** (game-shadelets). Its record is a position and an even scale. Rotation waits for
+      game-math's rotors (architecture.md, *The engine's basics*), and is then fields in the record and a line in
+      `WorldComposition.toLocal`, with `CODE_REVISION` moved. Normals come from the distance, so they follow.
+- [ ] **No smooth union, repeat or displacement** (game-shadelets). Repeat is a `Domain` like fold. Displacement is a
+      `Reshape` that must cut its step. Smooth union joins two sources, and a look has one: either a look holds a small
+      tree, or union is between objects and belongs to the march (open question 4).
+- [ ] **A twist trusts its `extent`** (game-shadelets). One given too small makes a march step through the surface, and
+      nothing checks it. A source that said how far it reaches would let the table work it out.
+- [ ] **`Light.of(Shading)` with a style.** vexelray-shader's lights have their numbers in their code, so each is a
+      composition of its own. `CoreWorld.SUN` reads its numbers from the table but is Lambert only; a light that uses
+      roughness and metal (vastir-pbr) is wanted before the first picture.
+- [ ] **How fast the CPU twin is.** vast runs a shadelet on Truffle, which without Graal's compiler is an interpreter.
+      Not measured. Step 3's twin answers gameplay, so measure `distanceAt` there before collision leans on it.
+- [ ] **The rest of the stack is on supirvast 0.2.4** in its installed jars and in vexelray-gui's and
+      vexelray-framework's poms, while this repo needs 0.2.5 for vast. The tests here pass across the two; bring the
+      others up before step 4 puts them all in one application.
+- [ ] **The style types live in vexelray-canvas** (`StyleLayout`, `StyleView`, `@Style`, `Look.Use`), which this repo's 3D
+      host depends on for nothing else. There are two hosts to lift them from now (open question 1).

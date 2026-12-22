@@ -25,16 +25,53 @@
         </dependency>
         <dependency>
             <groupId>dev.vexelray</groupId>
-            <artifactId>vexelray-surface</artifactId>
+            <artifactId>vexelray-shader</artifactId>
         </dependency>
+        <!-- The style records, their layouts and a look's parts, which both hosts share until they are lifted into a
+             module of their own (architecture.md, open question 1). Device-free, as this module must be. -->
         <dependency>
             <groupId>dev.vexelray</groupId>
-            <artifactId>vexelray-shader</artifactId>
+            <artifactId>vexelray-canvas</artifactId>
+        </dependency>
+        <!-- A second witness for the distances: the same solids as vexelray's surface compiler lowers them. -->
+        <dependency>
+            <groupId>dev.vexelray</groupId>
+            <artifactId>vexelray-surface</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>dev.supirvast</groupId>
             <artifactId>vast</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>dev.supirvast</groupId>
+            <artifactId>vastir-tools</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Each shadelet's style is a @Style record; the processor writes its layout and table writers. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>dev.vexelray</groupId>
+                            <artifactId>vexelray-shadelet-codegen</artifactId>
+                            <version>${vexelray.version}</version>
+                        </path>
+                        <path>
+                            <groupId>dev.vexelray</groupId>
+                            <artifactId>vexelray-canvas</artifactId>
+                            <version>${vexelray.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

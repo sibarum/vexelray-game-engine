@@ -43,7 +43,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
         <!-- The stack, installed to the local .m2 from the sibling checkouts. -->
-        <supirvast.version>0.2.4-SNAPSHOT</supirvast.version>
+        <supirvast.version>0.2.5-SNAPSHOT</supirvast.version>
         <vexelray.version>0.2.1-SNAPSHOT</vexelray.version>
         <vexelray.fields.version>0.2.1-SNAPSHOT</vexelray.fields.version>
         <vexelray.gui.version>0.2.1-SNAPSHOT</vexelray.gui.version>
@@ -120,6 +120,12 @@
             <dependency>
                 <groupId>dev.supirvast</groupId>
                 <artifactId>vast</artifactId>
+                <version>${supirvast.version}</version>
+            </dependency>
+            <!-- The validator and a compute device, for tests that hold the CPU and the GPU to agree. -->
+            <dependency>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>vastir-tools</artifactId>
                 <version>${supirvast.version}</version>
             </dependency>
 
