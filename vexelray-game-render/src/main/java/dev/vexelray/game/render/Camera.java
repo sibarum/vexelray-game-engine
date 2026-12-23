@@ -21,7 +21,7 @@ import static dev.vexelray.ir.Ir.y;
 import static dev.vexelray.ir.Ir.z;
 
 /**
- * Where a picture is taken from, and through what: <b>the one value every technique of a frame is given</b>, so that a
+ * Where a picture is taken from, and through what: <b>the one value every pass and technique of a frame is given</b>, so that a
  * marched fractal, a mesh and a screen in the world are all in one picture. Its placement moves every frame; its lens is
  * fixed when the shaders are built.
  *
@@ -71,6 +71,23 @@ public record Camera(Motor placement, Lens lens) {
         to.set(4, m.x());
         to.set(5, m.y());
         to.set(6, m.z());
+    }
+
+    /** The placement into the front of {@code push}, where every shader here has it, its rotor of length 1. */
+    static void read(Numbers camera, float[] push) {
+        for (int k = 0; k < FLOATS; k++) {
+            push[k] = camera.get(k);
+        }
+        float s = push[0];
+        float yz = push[1];
+        float zx = push[2];
+        float xy = push[3];
+        float size = (float) Math.sqrt(s * s + yz * yz + zx * zx + xy * xy);
+        // One blended between two steps is a little short of a turn; one never set is none.
+        push[0] = size > 0 ? s / size : 1;
+        push[1] = size > 0 ? yz / size : 0;
+        push[2] = size > 0 ? zx / size : 0;
+        push[3] = size > 0 ? xy / size : 0;
     }
 
     /**

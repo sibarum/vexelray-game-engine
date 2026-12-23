@@ -13,21 +13,19 @@ import dev.supirvast.vastir.core.PushConstants;
 import dev.supirvast.vastir.core.Region;
 import dev.supirvast.vastir.core.ShaderStage;
 import dev.supirvast.vastir.core.Statement;
-import dev.supirvast.vastir.shader.ContentHash;
 import dev.supirvast.vastir.shader.ShaderSource;
 import dev.supirvast.vastir.type.Type;
+import dev.vexelray.game.shadelets.Seen;
 import dev.vexelray.game.shadelets.WorldComposition;
 import dev.vexelray.shader.Lens;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
-import static dev.vexelray.game.render.WorldShader.declare;
-import static dev.vexelray.game.render.WorldShader.encoded;
-import static dev.vexelray.game.render.WorldShader.let;
-import static dev.vexelray.game.render.WorldShader.read;
-import static dev.vexelray.game.render.WorldShader.set;
+import static dev.vexelray.game.render.WorldCode.declare;
+import static dev.vexelray.game.render.WorldCode.let;
+import static dev.vexelray.game.render.WorldCode.read;
+import static dev.vexelray.game.render.WorldCode.set;
 import static dev.vexelray.ir.Ir.F32;
 import static dev.vexelray.ir.Ir.V3;
 import static dev.vexelray.ir.Ir.V4;
@@ -54,24 +52,22 @@ import static dev.vexelray.ir.Ir.y;
 import static dev.vexelray.ir.Ir.z;
 
 /**
- * The fragment stage that draws an object through its {@link dev.vexelray.game.shadelets.Shell}. A game subclasses it as
- * it does {@link WorldShader}, of the same composition, lens and march.
+ * The stages that draw an object through its {@link dev.vexelray.game.shadelets.Shell}, and write what is seen of it.
  *
  * <p>The faces drawn are the shell's far ones, so each pixel is drawn once and an eye inside the shell still sees out of
  * it. The planes say where the ray went in and where it leaves. What is solid where it goes in is a cut face, with the
- * plane's own normal and the look's cut materials; otherwise the ray marches on, through the one object, no farther than
- * the way out. A ray that meets nothing leaves the pixel to whatever else is drawn there, by losing the depth test.
+ * plane's own normal; otherwise the ray marches on, through the one object, no farther than the way out. A ray that meets
+ * nothing leaves the pixel to whatever else is drawn there, by losing the depth test.
  */
-public abstract class ShellShader implements ShaderSource {
+final class ShellCode {
 
-    static final Buffer TABLES = WorldShader.TABLES;
+    static final Buffer TABLES = WorldCode.TABLES;
 
     // The push constants of both stages, one float each.
     static final int CAMERA = 0;
     static final int ASPECT = Camera.FLOATS;
     static final int PIXEL = ASPECT + 1;
-    static final int ENVIRONMENT = PIXEL + 1;
-    static final int OBJECT = ENVIRONMENT + 1;
+    static final int OBJECT = PIXEL + 1;
     static final int PLACE = OBJECT + 1;
     static final int SIZE = PLACE + 3;
     static final int FOCAL = SIZE + 1;
@@ -79,25 +75,12 @@ public abstract class ShellShader implements ShaderSource {
     static final int PUSH_FLOATS = DEPTH + 2;
 
     private static final List<String> MEMBERS = List.of("s", "yz", "zx", "xy", "eyeX", "eyeY", "eyeZ", "aspect", "pixel",
-            "environment", "object", "placeX", "placeY", "placeZ", "size", "focal", "depthA", "depthB");
+            "object", "placeX", "placeY", "placeZ", "size", "focal", "depthA", "depthB");
 
     /** Floats of a vertex: where it is in the object's space, and 0; then its face's plane. */
     static final int VERTEX_FLOATS = 8;
 
-    private final WorldComposition composition;
-    private final Lens lens;
-    private final March march;
-    private CoreModule module;
-    private String name;
-
-    protected ShellShader(WorldComposition composition, Lens lens, March march) {
-        this.composition = Objects.requireNonNull(composition, "composition");
-        this.lens = Objects.requireNonNull(lens, "lens");
-        this.march = Objects.requireNonNull(march, "march");
-    }
-
-    public final Lens lens() {
-        return lens;
+    private ShellCode() {
     }
 
     private static PushConstants block() {
@@ -112,28 +95,9 @@ public abstract class ShellShader implements ShaderSource {
         return new Expr.Binary(BinaryOp.DIV, v, broadcast(by, V3));
     }
 
-    /** By the code itself, so SPIR-V compiled from any other is never loaded for it: nobody has a revision to move. */
-    @Override
-    public final synchronized String name() {
-        if (name == null) {
-            name = "shell.frag." + ContentHash.of(module(), target());
-        }
-        return name;
-    }
-
-    @Override
-    public final synchronized CoreModule module() {
-        if (module == null) {
-            module = build();
-        }
-        return module;
-    }
-
-    private CoreModule build() {
-        WorldComposition.Functions world = composition.functions(TABLES);
+    static CoreModule fragment(WorldComposition.Functions world, Lens lens, March march) {
         PushConstants pc = block();
         InterfaceVar inWorld = InterfaceVar.input("vWorld", 0, V3);
-        InterfaceVar fragColor = InterfaceVar.output("fragColor", 0, V4);
 
         List<Statement> body = new ArrayList<>();
         Expr eye = let(body, "eye", vec(pc, CAMERA + 4));
@@ -188,7 +152,7 @@ public abstract class ShellShader implements ShaderSource {
                                 new Statement.If(lt(read(t), leaves), Region.of(), Region.of(set(left, i(0))))),
                         Region.of(set(left, i(0)))))));
 
-        LocalVar colour = declare(body, "colour", v3(0, 0, 0));
+        LocalVar seen = declare(body, "seen", v4(0, 0, 0, 0));
         LocalVar normal = declare(body, "normal", read(face));
         body.add(new Statement.If(lt(read(t), leaves),
                 Region.of(
@@ -197,20 +161,10 @@ public abstract class ShellShader implements ShaderSource {
                                 Region.of(set(normal, slope(world, object, p, within))),
                                 Region.of(new Statement.If(lt(f(0.0), read(in)), Region.of(),
                                         Region.of(set(normal, slope(world, object, p, within)))))),
-                        set(colour, new Expr.Call(world.shade(), List.of(object, read(p), read(normal), neg(along),
-                                read(sample), toInt(pc.read(ENVIRONMENT)), read(within)))),
-                        set(colour, new Expr.Call(world.composite(), List.of(read(colour), along, read(t),
-                                toInt(pc.read(ENVIRONMENT))))),
+                        set(seen, Seen.of(object, read(t), read(normal))),
                         lens.clipDepth().write(read(t), cosForward)),
                 Region.of(lens.clipDepth().missedUnseen())));
-        body.add(new Statement.InterfaceWrite(fragColor, v4(encoded(x(read(colour))), encoded(y(read(colour))),
-                encoded(z(read(colour))), f(1.0))));
-        body.add(new Statement.ReturnVoid());
-
-        CoreModule module = new CoreModule();
-        world.all().forEach(module::addFunction);
-        Function main = new Function("main", new Type.FunctionType(Type.VOID, List.of()), new Region(body));
-        return module.addEntryPoint(EntryPoint.of(main, ShaderStage.FRAGMENT));
+        return WorldCode.module(world, body, read(seen));
     }
 
     private static Expr table(Expr at, int k) {
@@ -222,7 +176,7 @@ public abstract class ShellShader implements ShaderSource {
     }
 
     /**
-     * The vertex stage under every {@link ShellShader}: a shell's corners, placed and seen through the camera, with depth in
+     * The vertex stage: a shell's corners, placed and seen through the camera, with depth in
      * the lens's convention. A face turned to the eye is folded to nothing. Which way a face is turned is asked of its
      * plane, the same for all its corners, so no order of corners matters.
      */

@@ -22,6 +22,8 @@ import dev.vexelray.engine.vulkan.VulkanTechniqueContext;
 import dev.vexelray.game.fractal.Fractals;
 import dev.vexelray.game.fractal.MengerStyle;
 import dev.vexelray.game.fractal.MengerStyleLayout;
+import dev.vexelray.game.fractal.OrbitStyle;
+import dev.vexelray.game.fractal.OrbitStyleLayout;
 import dev.vexelray.game.fractal.Twin;
 import dev.vexelray.game.math.Motor;
 import dev.vexelray.game.math.Vec;
@@ -31,6 +33,22 @@ import dev.vexelray.game.shadelets.SphereStyle;
 import dev.vexelray.game.shadelets.SphereStyleLayout;
 import dev.vexelray.game.shadelets.SkyStyle;
 import dev.vexelray.game.shadelets.SkyStyleLayout;
+import dev.vexelray.game.shadelets.CoatStyle;
+import dev.vexelray.game.shadelets.CoatStyleLayout;
+import dev.vexelray.game.shadelets.FogStyle;
+import dev.vexelray.game.shadelets.FogStyleLayout;
+import dev.vexelray.game.shadelets.Mirrors;
+import dev.vexelray.game.shadelets.Openness;
+import dev.vexelray.game.shadelets.ReliefStyle;
+import dev.vexelray.game.shadelets.ReliefStyleLayout;
+import dev.vexelray.game.shadelets.Shadows;
+import dev.vexelray.game.shadelets.Shell;
+import dev.vexelray.game.shadelets.SolidStyle;
+import dev.vexelray.game.shadelets.SolidStyleLayout;
+import dev.vexelray.game.shadelets.SunStyle;
+import dev.vexelray.game.shadelets.SunStyleLayout;
+import dev.vexelray.game.shadelets.ToneStyle;
+import dev.vexelray.game.shadelets.ToneStyleLayout;
 import dev.vexelray.game.shadelets.WorldComposition;
 import dev.vexelray.game.shadelets.WorldLook;
 import dev.vexelray.game.shadelets.WorldShadelet;
@@ -48,13 +66,16 @@ import java.util.Set;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The marched picture against the CPU twin: through every pixel the twin casts the camera's own ray, and what it meets, and
  * how far off, is what was drawn there. On a real device; skipped where there is none.
  */
-class WorldTechniqueTest {
+class WorldPipelineTest {
 
     /** Large, so that half a pixel, where the march stops, is as fine as the twin's answer; every {@link #EACH}th is asked. */
     private static final int W = 900;
@@ -87,7 +108,7 @@ class WorldTechniqueTest {
     private static final WorldComposition COMPOSITION =
             CoreWorld.composition().with(Fractals.ALL).with(List.of(DISTANCE));
 
-    private static final WorldShader SHADER = new WorldShader(COMPOSITION, LENS, March.DEFAULT) {
+    private static final WorldShaders SHADERS = new WorldShaders(COMPOSITION, LENS, March.DEFAULT, March.DEFAULT) {
     };
 
     /** Off to a side, and rolled, so an axis or a sign mistaken anywhere shows. */
@@ -128,7 +149,7 @@ class WorldTechniqueTest {
     void everyPixelIsWhatTheTwinMeetsAlongTheCamerasRay() {
         Scene scene = scene();
         Pictures.Picture picture = Pictures.draw(W, H,
-                new WorldTechnique(SHADER, scene.tables(), numbers(CAMERA)));
+                WorldPipeline.standard(SHADERS, scene.tables(), numbers(CAMERA)).technique());
         Twin twin = new Twin(COMPOSITION);
         twin.tables(scene.tables().floats());
         int hits = 0;
@@ -161,7 +182,7 @@ class WorldTechniqueTest {
         double wall = 3.0;
         Scene scene = scene();
         Pictures.Picture picture = Pictures.draw(W, H,
-                new WorldTechnique(SHADER, scene.tables(), numbers(CAMERA)), new Wall(wall));
+                WorldPipeline.standard(SHADERS, scene.tables(), numbers(CAMERA)).technique(), new Wall(wall));
         Twin twin = new Twin(COMPOSITION);
         twin.tables(scene.tables().floats());
         Vec forward = CAMERA.placement().turn().apply(Vec.Z);
@@ -192,7 +213,7 @@ class WorldTechniqueTest {
         WorldTables empty = WorldTables.of(COMPOSITION).environment(new Environment(
                 SkyStyleLayout.use("sky", SkyStyle.even(Color.rgb(0.2f, 0.5f, 1))), List.of(), List.of())).build();
         Pictures.Picture picture = Pictures.draw(8, 8,
-                new WorldTechnique(SHADER, empty, i -> 0));
+                WorldPipeline.standard(SHADERS, empty, i -> 0).technique());
         for (int k = 0; k < 64; k++) {
             assertEquals(0.2, picture.linear(k % 8, k / 8, 0), 0.004);
             assertEquals(0.5, picture.linear(k % 8, k / 8, 1), 0.004);
@@ -222,7 +243,7 @@ class WorldTechniqueTest {
             Function main = new Function("main", new Type.FunctionType(Type.VOID, List.of()), body);
             byte[] fragment = ComposedShader.lower(ShaderStage.FRAGMENT,
                     new CoreModule().addEntryPoint(EntryPoint.of(main, ShaderStage.FRAGMENT)), "main").spirv();
-            byte[] vertex = ComposedShader.lower(ShaderStage.VERTEX, new WorldShader.Vertex().module(), "main").spirv();
+            byte[] vertex = ComposedShader.lower(ShaderStage.VERTEX, new ScreenVertex().module(), "main").spirv();
             parts.pipeline = new GraphicsPipeline(device, ctx.renderPass(), ctx.width(), ctx.height(), vertex, "main",
                     fragment, "main", new GraphicsPipeline.Config(0, List.of(), new long[0], false,
                     Vk.SHADER_STAGE_FRAGMENT_BIT, 0, true).withDepth(GraphicsPipeline.Config.Depth.TEST_AND_WRITE));
@@ -245,17 +266,89 @@ class WorldTechniqueTest {
     /** Compiled SPIR-V is found by its name, so whatever changes the code has to change that, and nothing else does. */
     @Test
     void aShaderIsNamedByItsCode() {
-        assertEquals(SHADER.name(), new WorldShader(COMPOSITION, LENS, March.DEFAULT) {
-        }.name());
-        List<String> names = List.of(SHADER.name(),
-                new WorldShader(COMPOSITION, new Lens(1.2, new ClipDepth(0.05, FAR)), March.DEFAULT) {
-                }.name(),
-                new WorldShader(COMPOSITION, LENS, new March(77, March.DEFAULT.closest(), March.DEFAULT.trust())) {
-                }.name(),
-                new WorldShader(CoreWorld.composition().with(Fractals.ALL), LENS, March.DEFAULT) {
-                }.name(),
-                new WorldShader(WorldComposition.of(CoreWorld.ALL.reversed()), LENS, March.DEFAULT) {
-                }.name());
-        assertEquals(names.size(), Set.copyOf(names).size(), names::toString);
+        List<String> names = names(SHADERS);
+        assertEquals(names, names(shaders(COMPOSITION, LENS, March.DEFAULT, March.DEFAULT)));
+        assertEquals(5, Set.copyOf(names).size(), names::toString);
+        March other = new March(77, March.DEFAULT.closest(), March.DEFAULT.trust());
+        List<String> marched = names(shaders(COMPOSITION, LENS, other, March.DEFAULT));
+        assertNotEquals(names.getFirst(), marched.getFirst());
+        assertEquals(names.subList(1, 5), marched.subList(1, 5), "only the march has steps to take");
+        for (String name : names(shaders(COMPOSITION, new Lens(1.2, new ClipDepth(0.05, FAR)), March.DEFAULT, March.DEFAULT))) {
+            assertTrue(!names.contains(name) || name.startsWith("world-shells"), name + ": the lens is in all but the shells'");
+        }
+        for (String name : names(shaders(CoreWorld.composition().with(Fractals.ALL), LENS, March.DEFAULT, March.DEFAULT))) {
+            assertFalse(names.contains(name), name + ": another composition");
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> shaders(COMPOSITION, LENS, March.DEFAULT, new March(192, 1e-3)), "one pass lights what both meet");
+    }
+
+    private static WorldShaders shaders(WorldComposition composition, Lens lens, March march, March shells) {
+        return new WorldShaders(composition, lens, march, shells) {
+        };
+    }
+
+    private static List<String> names(WorldShaders shaders) {
+        return shaders.shaders().stream().map(s -> s.name()).toList();
+    }
+
+    private static final WorldComposition LIT = CoreWorld.composition().with(Fractals.ALL);
+    private static final WorldShaders LIT_SHADERS = shaders(LIT, LENS, March.DEFAULT, March.DEFAULT);
+
+    /** Everything a surface asks of a world and everything between it and the eye: a mirror, a carved gem, stone, a sun. */
+    private static WorldTables lit(boolean foggy) {
+        WorldTables.Builder world = WorldTables.of(LIT);
+        world.add(WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(3)),
+                OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.8f, 0.4f, 0.1f), Color.rgb(0.1f, 0.3f, 0.4f), 0.7f, 0.9f,
+                        0))), 0.4f, 0, 0, 1.2f);
+        world.add(WorldLook.of(SphereStyleLayout.use("sphere", new SphereStyle(1)), SolidStyleLayout.use("solid",
+                new SolidStyle(Color.rgb(1, 0.7f, 0.3f), 0.15f, 1, 0))), -1.4f, 0.6f, 0.2f, 0.7f);
+        world.add(WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(3)))
+                        .cut(SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.1f, 0.1f, 0.5f), 0.6f, 0, 0)),
+                                ReliefStyleLayout.use("relief", new ReliefStyle(0, 0.15f, 0.8f, 0.005f)),
+                                CoatStyleLayout.use("coat", new CoatStyle(1, 0.05f))),
+                Shell.ball(1, 2), -0.6f, -0.9f, -0.9f, 0.6f);
+        Look.Use tone = ToneStyleLayout.use("tone", new ToneStyle(1.2f));
+        world.environment(new Environment(
+                SkyStyleLayout.use("sky", new SkyStyle(Color.rgb(0.1f, 0.2f, 0.7f), Color.rgb(0.5f, 0.7f, 1), Color.rgb(0.2f, 0.1f, 0.1f))),
+                List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.WHITE, 3, 0.01f))),
+                foggy ? List.of(FogStyleLayout.use("fog", new FogStyle(Color.rgb(0.5f, 0.7f, 1), 0.1f)), tone) : List.of(tone))
+                .seenBy(new Mirrors(64, 20, 0.5f)).shaded(new Shadows(64, 20, 0.5f), new Openness(4, 4, 0.6f)));
+        return world.build();
+    }
+
+    /** In passes, a world is what it is to one shader that does it all. */
+    @Test
+    void thePictureInPassesIsTheOneShadersPicture() {
+        WorldTables tables = lit(true);
+        Pictures.Picture whole = Pictures.draw(W, H, new InOneShader(LIT, LENS, March.DEFAULT, tables, numbers(CAMERA)));
+        Pictures.Picture passes = Pictures.draw(W, H, WorldPipeline.standard(LIT_SHADERS, tables, numbers(CAMERA)).technique());
+        unlike("in passes", passes, whole, 5e-4);
+    }
+
+    /** A pass taken out is a pipeline that does without it, not a broken one. */
+    @Test
+    void withoutItsAirAPictureHasNone() {
+        Pictures.Picture none = Pictures.draw(W, H,
+                WorldPipeline.standard(LIT_SHADERS, lit(false), numbers(CAMERA)).technique());
+        Pictures.Picture without = Pictures.draw(W, H,
+                WorldPipeline.standard(LIT_SHADERS, lit(true), numbers(CAMERA)).without("air").technique());
+        unlike("without air", without, none, 0);
+    }
+
+    /** At most this share of the pixels are more than a level apart: ones along an edge, where a last bit decides. */
+    private static void unlike(String what, Pictures.Picture a, Pictures.Picture b, double most) {
+        int off = 0;
+        int differ = 0;
+        for (int k = 0; k < W * H; k++) {
+            int worst = 0;
+            for (int c = 0; c < 3; c++) {
+                worst = Math.max(worst, Math.abs((a.rgba()[4 * k + c] & 0xFF) - (b.rgba()[4 * k + c] & 0xFF)));
+            }
+            differ += worst > 0 ? 1 : 0;
+            off += worst > 1 ? 1 : 0;
+        }
+        System.out.printf("[pipeline] %s: %d of %d pixels differ, %d by more than a level%n", what, differ, W * H, off);
+        assertTrue(off <= W * H * most, off + " pixels differ by more than a level");
     }
 }

@@ -9,6 +9,8 @@ import dev.vexelray.game.fractal.Twin;
 import dev.vexelray.game.math.Motor;
 import dev.vexelray.game.math.Rotor;
 import dev.vexelray.game.math.Vec;
+import dev.vexelray.game.render.pipeline.Pass;
+import dev.vexelray.game.render.pipeline.Pipeline;
 import dev.vexelray.game.shadelets.CoreWorld;
 import dev.vexelray.game.shadelets.Environment;
 import dev.vexelray.game.shadelets.FullStyle;
@@ -39,19 +41,17 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Objects drawn through their shells against the same objects marched whole by the {@link WorldTechnique}, which the CPU
+ * Objects drawn through their shells against the same objects marched whole by the pass over the whole picture, which the CPU
  * twin vouches for: the same surfaces, cuts, light and depth. On a real device; skipped where there is none.
  */
-class ShellTechniqueTest {
+class ShellPassTest {
 
     private static final int W = 900;
     private static final int H = 600;
     private static final Lens LENS = new Lens(1.3, new ClipDepth(0.05, 40));
     private static final WorldComposition COMPOSITION = CoreWorld.composition().with(Fractals.ALL)
             .with(List.of(WorldShadelet.Light.of(Shadings.unlit())));
-    private static final WorldShader MARCH = new WorldShader(COMPOSITION, LENS, March.DEFAULT) {
-    };
-    private static final ShellShader SHELLS = new ShellShader(COMPOSITION, LENS, March.DEFAULT) {
+    private static final WorldShaders SHADERS = new WorldShaders(COMPOSITION, LENS, March.DEFAULT, March.DEFAULT) {
     };
     private static final Look.Use INSIDE = flat(1, 0, 0);
     private static final Look.Use CUT = flat(0, 1, 0);
@@ -98,10 +98,9 @@ class ShellTechniqueTest {
     }
 
     private static Pictures.Picture drawn(WorldTables tables, boolean shellsFirst, Vec eye, Vec at) {
-        Camera.Numbers camera = numbers(eye, at);
-        WorldTechnique march = new WorldTechnique(MARCH, tables, camera);
-        ShellTechnique shells = new ShellTechnique(SHELLS, tables, camera);
-        return shellsFirst ? Pictures.draw(W, H, shells, march) : Pictures.draw(W, H, march, shells);
+        Pipeline pipeline = WorldPipeline.standard(SHADERS, tables, numbers(eye, at));
+        Pass shells = pipeline.passes().get(1);
+        return Pictures.draw(W, H, (shellsFirst ? pipeline.without("shells").before("march", shells) : pipeline).technique());
     }
 
 private static double apart(Pictures.Picture a, int x, int y, Pictures.Picture b, int u, int v) {

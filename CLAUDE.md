@@ -3,7 +3,8 @@
 `vexelray-game-engine` is a game engine on the VexelRay stack, with fractals as its headline.
 [docs/architecture.md](docs/architecture.md) is the plan, and a module is empty until its order of work fills it; steps 1
 (game-core), 2 (game-shadelets), 3 (game-fractal) and 4 (game-render, game-pane) are built, step 5's clip shells too, game-core's entities are parts
-stored as columns, game-character walks a body over the sponge, and game-demo is an application that walks through it.
+stored as columns, game-character walks a body over the sponge, game-render draws a frame in passes
+([docs/pipeline.md](docs/pipeline.md)), and game-demo is an application that walks through it.
 
 **The layering is the design; keep it.**
 
@@ -14,6 +15,8 @@ stored as columns, game-character walks a body over the sponge, and game-demo is
 - **The framework declares the machinery; the world holds the content.** Lanes, topics, services and the overlay's
   screens are framework parts, declared at compile time. Scenes, entities, assets and their events are the world's
   data, loaded at run time. Never make an entity, a region or a loaded thing a `@Component` or give it a topic.
+- **Passes meet only through named pictures**, and whatever draws a thing writes `SEEN`. The runner
+  (`vexelray-game-render`'s `pipeline` package) knows nothing of worlds; a test holds it to that.
 - `vexelray-game-render` never depends on a host (`-pane`, `-window`, vexelray-gui). Anything both hosts need goes in
   `-render` or below, never in both hosts.
 - A shadelet is pure vastir IR, so it runs on the CPU as well. Write a new shader function in the shader language (an `.svl`

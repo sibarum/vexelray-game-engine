@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Writes looks and environments into the table a world shader reads ({@link WorldComposition}'s layout), and objects'
@@ -70,7 +71,14 @@ public final class WorldTable {
         List<Part> sky = environment.sky() == null ? List.of()
                 : optional(List.of(environment.sky()), WorldManifest.Role.SKY);
         List<Part> lights = optional(environment.lights(), WorldManifest.Role.LIGHT);
-        List<Part> composites = optional(environment.composites(), WorldManifest.Role.COMPOSITE);
+        List<Part> composites = optional(environment.composites(), WorldManifest.Role.AIR, WorldManifest.Role.DISPLAY);
+        for (int k = 1; k < composites.size(); k++) {
+            if (composites.get(k).entry.role() == WorldManifest.Role.AIR
+                    && composites.get(k - 1).entry.role() == WorldManifest.Role.DISPLAY) {
+                throw new IllegalArgumentException("'" + composites.get(k).entry.name() + "' is of the air, so it cannot come after '"
+                        + composites.get(k - 1).entry.name() + "', which is of how that is shown");
+            }
+        }
         int[] skyStyle = styles(sky);
         int[] lightStyles = styles(lights);
         int[] compositeStyles = styles(composites);
@@ -237,12 +245,12 @@ private int put(List<Part> parts, int[] styles, int instance, Map<String, Intege
                         + "' is not in this world's shader, and without it the object is another shape"));
     }
 
-    private List<Part> optional(List<Look.Use> uses, WorldManifest.Role role) {
+    private List<Part> optional(List<Look.Use> uses, WorldManifest.Role... roles) {
         List<Part> parts = new ArrayList<>();
         for (Look.Use use : uses) {
-            manifest.find(use.shadelet(), role).ifPresentOrElse(entry -> parts.add(checked(entry, use)),
+            Stream.of(roles).flatMap(role -> manifest.find(use.shadelet(), role).stream()).findFirst().ifPresentOrElse(entry -> parts.add(checked(entry, use)),
                     () -> Diagnostics.dropped("world-shadelet:" + use.shadelet(),
-                            "the " + word(role) + " '" + use.shadelet() + "'",
+                            "the " + (roles.length > 1 ? "composite" : word(roles[0])) + " '" + use.shadelet() + "'",
                             "the world's shader was not composed with it, so what names it is drawn without it; add it "
                                     + "to the game's WorldComposition to draw it"));
         }

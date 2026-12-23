@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Materials, lights, skies and composites, against the same arithmetic written out here. */
@@ -138,33 +139,36 @@ class ShadingAgreementTest {
     }
 
     @Test
-    void compositesRunInOrder() {
+    void compositesOfTheAirAndOfTheDisplayAreEachTheirOwn() {
         World world = new World(CoreWorld.composition());
         var fog = FogStyleLayout.use("fog", new FogStyle(new Color(0.5f, 0.6f, 0.7f, 1), 0.1f));
+        var thicker = FogStyleLayout.use("fog", new FogStyle(new Color(0.1f, 0.2f, 0.3f, 1), 0.2f));
         var tone = ToneStyleLayout.use("tone", new ToneStyle(2));
         int none = world.table.environment(new Environment(List.of(), List.of()));
-        int fogThenTone = world.table.environment(new Environment(
-                List.of(SunStyleLayout.use("sun", SUN)), List.of(fog, tone)));
-        int toneThenFog = world.table.environment(new Environment(List.of(), List.of(tone, fog)));
+        int all = world.table.environment(new Environment(
+                List.of(SunStyleLayout.use("sun", SUN)), List.of(fog, thicker, tone)));
         float[] colour = {3, 1, 0.25f};
-        float[] air = {0.5f, 0.6f, 0.7f};
         List<float[]> rows = new ArrayList<>();
-        for (int environment : new int[]{none, fogThenTone, toneThenFog}) {
+        for (int environment : new int[]{none, all}) {
             rows.add(new float[]{3, 1, 0.25f, 0, 0, 1, 7, environment});
         }
-        float[][] got = world.composite("composite", 1e-5, rows.toArray(float[][]::new));
-        float left = (float) Math.exp(-0.7);
+        float[][] air = world.air("air", 1e-5, rows.toArray(float[][]::new));
+        float[][] shown = world.displayed("displayed", 1e-5, rows.toArray(float[][]::new));
+        float[] near = {0.5f, 0.6f, 0.7f};
+        float[] far = {0.1f, 0.2f, 0.3f};
         float[] fogged = new float[3];
         float[] toned = new float[3];
         for (int c = 0; c < 3; c++) {
-            float f = air[c] + (colour[c] - air[c]) * left;
-            fogged[c] = 2 * f / (1 + 2 * f);
-            float t = 2 * colour[c] / (1 + 2 * colour[c]);
-            toned[c] = air[c] + (t - air[c]) * left;
+            double first = near[c] + (colour[c] - near[c]) * Math.exp(-0.7);
+            fogged[c] = (float) (far[c] + (first - far[c]) * Math.exp(-1.4));
+            toned[c] = 2 * colour[c] / (1 + 2 * colour[c]);
         }
-        assertArrayEquals(colour, got[0], TOLERANCE);
-        assertArrayEquals(fogged, got[1], TOLERANCE);
-        assertArrayEquals(toned, got[2], TOLERANCE);
+        assertArrayEquals(colour, air[0], TOLERANCE);
+        assertArrayEquals(colour, shown[0], TOLERANCE);
+        assertArrayEquals(fogged, air[1], TOLERANCE, "in order, and no tone");
+        assertArrayEquals(toned, shown[1], TOLERANCE, "and no fog");
+        assertThrows(IllegalArgumentException.class,
+                () -> world.table.environment(new Environment(List.of(), List.of(tone, fog))));
     }
 
     /** {@code shade}'s arguments at the top of a unit ball, its normal up or down, seen from a side. */

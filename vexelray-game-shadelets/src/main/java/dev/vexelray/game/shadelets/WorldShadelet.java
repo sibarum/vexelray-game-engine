@@ -136,10 +136,23 @@ public sealed interface WorldShadelet {
         Expr over(Expr normal, StyleView style);
     }
 
-    /** Changes the colour that reaches the eye: fog, glow, tone. A world's composites run in order. */
+    /** Changes the colour that reaches the eye: fog, glow, tone. A world's composites run in order, those of the air first. */
     non-sealed interface Composite extends WorldShadelet {
         /** The new linear colour, a {@code vec3}. */
         Expr composite(Expr colour, Ray ray, StyleView style);
+
+        /** Whether it is of the light on its way, or of how that is shown. */
+        default Where where() {
+            return Where.AIR;
+        }
+    }
+
+    /** Where in a frame a composite is. */
+    enum Where {
+        /** Between a surface and the eye, in light without a bound: fog. Other passes may come after it. */
+        AIR,
+        /** What the eye, or a film, makes of what reached it: tone. */
+        DISPLAY
     }
 
     /**

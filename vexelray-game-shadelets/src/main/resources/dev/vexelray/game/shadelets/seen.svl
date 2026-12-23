@@ -1,0 +1,32 @@
+// What is seen at a pixel, in the four numbers of one: the object, how far along the ray it is met, and which way it faces.
+// Object 0 is none, since no record is there: a cleared pixel has seen nothing.
+
+/* A unit vector as two numbers, each -1 to 1: the octahedron around it, its lower half folded out over the corners. */
+fn packed(n: vec3) -> vec2 {
+    let flat = n / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-20);
+    if flat.z >= 0 { return vec2(flat.x, flat.y); }
+    return vec2((1 - abs(flat.y)) * (if flat.x >= 0 { 1.0 } else { -1.0 }),
+                (1 - abs(flat.x)) * (if flat.y >= 0 { 1.0 } else { -1.0 }));
+}
+
+/* The unit vector two numbers are. */
+fn unpacked(e: vec2) -> vec3 {
+    let up = 1 - abs(e.x) - abs(e.y);
+    let under = max(-up, 0);
+    return normalize(vec3(e.x - (if e.x >= 0 { under } else { -under }),
+                          e.y - (if e.y >= 0 { under } else { -under }), up));
+}
+
+/* An object met `along` a ray, with the unit normal there. */
+fn seen(object: i32, along: f32, normal: vec3) -> vec4 {
+    let e = packed(normal);
+    return vec4(f32(object), along, e.x, e.y);
+}
+
+fn objectOf(seen: vec4) -> i32 {
+    return i32(seen.x);
+}
+
+fn normalOf(seen: vec4) -> vec3 {
+    return unpacked(vec2(seen.z, seen.w));
+}

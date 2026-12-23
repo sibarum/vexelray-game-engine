@@ -266,6 +266,11 @@ public final class CoreWorld {
         }
 
         @Override
+        public WorldShadelet.Where where() {
+            return WorldShadelet.Where.DISPLAY;
+        }
+
+        @Override
         public Expr composite(Expr colour, WorldShadelet.Ray ray, StyleView style) {
             Expr exposed = scale(colour, style.scalar("exposure"));
             return new Expr.Binary(BinaryOp.DIV, exposed, add(exposed, v3(1, 1, 1)));

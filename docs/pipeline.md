@@ -1,12 +1,12 @@
 # The render pipeline
 
-Status: **step 1 of 4 built** (2026-12-23), in vexelray. It details [architecture.md](architecture.md), *A graphics pipeline the game
+Status: **steps 1 and 2 of 4 built** (2026-12-23). It details [architecture.md](architecture.md), *A graphics pipeline the game
 can replace*. The ask, the author's: the whole render pipeline modular, and its architecture in place before anything is
 made fast.
 
-## Where it stands
+## Where it stood
 
-A world is two techniques drawn into one target, and each does everything: finds the surface, works out its material,
+Before step 2, which is why there is one. A world is two techniques drawn into one target, and each does everything: finds the surface, works out its material,
 marches its mirrors, its shadows and its sky, lights it, adds fog, tone and sRGB, and writes the pixel. So:
 
 - **Nothing in between can be replaced or reused.** `WorldShader` and `ShellShader` each end in the same five steps, written
@@ -25,7 +25,7 @@ at a named place, as today. Everything the renderer does is behind one or the ot
 door a game's do not.
 
 ```
- seen ──────────▶ gather ───────────▶ light ─────────▶ air ──────────▶ display
+ march, shells ─▶ gather ───────────▶ light ─────────▶ air ──────────▶ display
  what is at       shadow, sky, mirror surfaces lit,    fog, volumes    exposure, tone, sRGB,
  each pixel       (each its own pass, linear HDR;                      into the host's target
  march│shells│mesh or none: see below) then glass…
@@ -36,23 +36,27 @@ door a game's do not.
 A pass has a name, what it reads, what it writes and what it draws.
 
 ```java
-Pipeline pipeline = Pipeline.standard(world)              // seen, light, air, display
-        .before("light", new SkyPass().at(Scale.HALF))   // writes SKY, which light reads if it is there
+WorldPipeline.standard(shaders, tables, camera)          // march, shells, light, air, display
+        .before("light", new SkyPass())                  // writes SKY, at half the size, which light reads if it is there
         .replace("display", new NightVision())
-        .after("light", new Outline());                  // a game's own
+        .after("light", new Outline())                   // a game's own
+        .technique();                                    // what any host draws
 ```
 
-- **A picture is a value**: a name, a format, a scale of the frame (`FULL`, `HALF`, a size), and whether last frame's is kept.
+- **A picture is a value**: a name, a format and a scale of the frame (`FULL`, `HALF`, a size). Keeping last frame's waits for
+  a pass that wants it.
   Passes meet only through pictures. Nobody holds another pass.
 - **The order is the list's**, as written. It is checked when the pipeline is built, and an error names the passes: a picture
-  read before it is written, written by nobody, written by two that do not say they add to it, or read as another
+  read before it is written, written by nobody, begun by two and not drawn over by the second (`Write.over`), or read as another
   format. Nothing is reordered, so nothing needs a cycle check, and what is drawn is what is written down.
 - **A read may be optional.** A pass says what it does without it, so taking a pass out is a lawful pipeline, not a broken one.
 - **A pass nobody reads from is left out**, and said once.
 - **A pipeline is an immutable value**, made and realised at load as a composition is. Changing one is another pipeline; what
   changes in a frame is numbers in tables, as it is now.
-- **What all passes share is given once**: the world's tables, the camera's numbers, the frame's size and time. Today each
-  technique uploads its own copy of the tables.
+- **What all passes share is made once** (`Pass.Shared`): the world's tables and the camera's numbers. The first pass to ask makes
+  it, and it hears of each frame before any pass does.
+- **Every way of drawing a thing is a pass of its own**: `march` and `shells` both write `SEEN` over what is there, tested by one
+  depth, and a game's meshes would be a third.
 
 Under it, one **surface contract**, the picture `SEEN`: RGBA32F, one a pixel, of *object, distance along the ray, and
 the normal in two*. Whatever can write that is a way to draw things: a march, a shell, a mesh, a surface-only fractal, a
@@ -91,7 +95,7 @@ host's target and writes the scene's depth there. So:
 - Techniques that exist (`technique-panel`, `-mesh`, `-canvas`) are listed after it, are hidden by its depth, and need no
   change. They write display colours, so they are not in the world's light or fog until they write `SEEN` or linear light.
 
-It needs one thing the contract did not have: **a place to record before the host's pass begins**. All but the last of
+It needs one thing the contract did not have: **a place to record before the host's pass begins**. All of
 these are built (vexelray's `docs/techniques.md`, *Passes of its own*).
 
 | Where | What is needed |
@@ -99,7 +103,7 @@ these are built (vexelray's `docs/techniques.md`, *Passes of its own*).
 | vexelray-engine-api | `RenderTechnique.prepare(FrameContext)`: the same command buffer, outside any render pass; by default nothing. Both hosts call it for every technique before they begin |
 | vexelray-vulkan | `PassImage`, `ImagePass`, `ImageSet`: any colour formats (R8, RGBA16F, RGBA32F) and a depth, each sampled later, loaded or cleared; several colours in one pipeline (`withColours`); adding as a blend (`toAdd`); nearest sampling, since a 32-bit float need not filter |
 | vexelray-engine-embedded | `DrawTimes` told of a technique's own passes (`passes()`, `passDone`), so each is timed by name |
-| supirvast-maven-plugin | a class that lists several `ShaderSource`s, so a game names its pipeline once and not a subclass a pass |
+| supirvast | `ShaderBundle`, a class that lists several `ShaderSource`s: a game's build lowers every pass from one subclass of `WorldShaders` |
 
 Pictures are used within a frame, on one queue, with barriers between passes, so one of each is enough however many frames are in
 flight. Only a resize has to wait before it frees them, and a kept picture has two.
@@ -115,9 +119,12 @@ Each step leaves the demo's picture as it is, and a test says so. None is for sp
 
 1. **The hook** (built). vexelray: `prepare`, targets with formats, their timings. A test technique draws into float pictures
    and shows them, under both hosts (`OwnPassesTest`).
-2. **The runner and the split.** `Pipeline`, `Pass`, `Picture` and their checks, tested with no device. The standard pipeline: `seen`
-   (march and shells), `light`, `air`, `display`. Judged against today's picture, pixel by pixel, and by the twin as now.
-   `WorldTechnique` and `ShellTechnique` become two ways of drawing `SEEN`.
+2. **The runner and the split** (built). In game-render, `pipeline` is the runner (`Pipeline`, a `Plan` of it that is checked with
+   no device, `Pass`, `Picture`), and `WorldPipeline.standard` the engine's own: `march` and `shells` into `SEEN`, `light`, `air`,
+   `display`. `Seen` is the surface contract (`seen.svl`), and a composite says if it is of the air or of the display. The
+   renderer as it was, one shader that does it all, is in the tests (`InOneShader`), and no pixel of 540,000 is more than one level
+   of 255 from it. In five views of the demo, drawn before and after, 99.9 percent of the pixels or more are within a level; the
+   rest are along a fractal's edges, where a last bit decides.
 3. **The questions as roles.** Shadow, sky and mirror answered by shadelets; the same picture again. Then with each answer
    swapped for its simplest.
 4. **The proof.** Three changes made as a game would make them, without touching the engine: the sky's cones in a pass at half the
@@ -128,7 +135,10 @@ and motion), shadow maps, a pass that culls.
 
 ## What it costs
 
-- **Memory**: `SEEN` and the light in 16F are 24 bytes a pixel, 50 MB at 1920 x 1080.
+- **Memory**: `SEEN`, its depth, and the light and the air in 16F are 36 bytes a pixel, 75 MB at 1920 x 1080.
+- **Time**: less than it was, since what is drawn over is no longer lit first. Whole frames of the demo at 1920 x 1080 on an RTX 5070 Ti
+  Laptop, offscreen, before and after step 2: 28.8 and 21.5 ms at the door, 34.7 and 22.5 by the ball, 39.5 and 36 a way off
+  the gem, 38 and 30.5 with it filling the view, 10.8 and 8.4 from afar.
 - **Some work twice**: the light pass asks for the material's traps again at the point it is given, one question a pixel against the
   hundred or so of its march and its rays.
 - **Glass and smoke** do not fit one surface a pixel. They are drawn after `light`, lit in line.

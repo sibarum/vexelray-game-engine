@@ -11,12 +11,12 @@ import java.util.Optional;
  */
 public record WorldManifest(List<Entry> entries) {
 
-    public enum Role { SOURCE, MODIFIER, MATERIAL, SKY, LIGHT, COMPOSITE }
+    public enum Role { SOURCE, MODIFIER, MATERIAL, SKY, LIGHT, AIR, DISPLAY }
 
     /**
      * One compiled shadelet.
      *
-     * @param id     its place among its role's
+     * @param id     its place among its role's; the composites, of the air and of the display, are numbered together
      * @param layout how its style is laid out
      */
     public record Entry(String name, Role role, int id, StyleLayout layout) {

@@ -472,7 +472,7 @@ transparency, the overlay, tone), and a game replaces any pass, adds its own, or
 the uber shader are the fine-grained hook; passes are the coarse one. Both hosts take whatever pipeline the game
 gives, because `-render` builds it and they only run it.
 
-The design is [pipeline.md](pipeline.md), proposed 2026-12-23: passes that meet only through named pictures, and what a
+The design is [pipeline.md](pipeline.md), 2026-12-23, its first two steps built: passes that meet only through named pictures, and what a
 surface asks of the world (shadow, sky, mirror) as roles whose answers are chosen.
 
 ### Animation and armatures (game-anim)
@@ -652,7 +652,7 @@ Each step ends in a test or a picture. The first two need no device.
    composition; the generated dispatcher; agreement of a sphere and a box on the CPU.
    **Built 2026-12-21**: `WorldShadelet` (the roles; a modifier either moves the point or changes the distance),
    `WorldLook` and `Environment` (an object's parts; the world's lights and composites), `WorldComposition` (the
-   dispatcher as four functions: `distanceAt`, `normalAt`, `shade`, `composite`), `WorldTable`, and `CoreWorld`'s
+   dispatcher as functions: `distanceAt`, `normalAt`, `shade`, and one for the air and one for the display), `WorldTable`, and `CoreWorld`'s
    starting set. Sphere and box agree with arithmetic written out in the test, with vexelray-surface's fields and, where
    there is a device, with the GPU. A step factor is a promise, `distance * step` never passes the surface, and a
    twist is held to it. It needed vast to let a kernel's functions read its buffers (supirvast 0.2.5). Marching, and
@@ -669,7 +669,8 @@ Each step ends in a test or a picture. The first two need no device.
    technique in a `TechniquePane` in a small framework application; the camera through `@Draw`.
    **Built 2026-12-22**: in game-render `Camera` (a motor and a lens; its ray on the CPU), `WorldShader` (one march over
    every object in the list, stopping within half a pixel; a game subclasses it and its build lowers it), `March` (the
-   step cap and the finest detail, the marcher's to choose) and `WorldTechnique`; in game-pane `WorldPane`; and
+   step cap and the finest detail, the marcher's to choose) and `WorldTechnique` (both are passes since 2026-12-23,
+   [pipeline.md](pipeline.md): `WorldShaders` is what a game subclasses, `WorldPipeline` what it draws with); in game-pane `WorldPane`; and
    `vexelray-game-demo`, a sponge to walk through. The picture is held to the CPU twin: along the camera's ray through a
    pixel the twin meets what was drawn there, at the distance it was drawn, and a second technique's wall hides exactly
    what is behind it. On an RTX 5070 Ti Laptop at 1920 x 1080, offscreen, the sponge costs about 2.5 ms a frame from any
@@ -679,7 +680,7 @@ Each step ends in a test or a picture. The first two need no device.
    that looks right from where the eye is. In three parts, each ending in the demo:
    1. **Clip shells.** The shape is a convex mesh; the rasteriser finds it, and a ray marches only between where it goes
       in and where it comes out. **Built 2026-12-22**: `Shell` (planes and the faces between them, from planes, points,
-      a box or a ball), `WorldLook.cut`, `WorldTables.shelled`, and in game-render `ShellShader` and `ShellTechnique`.
+      a box or a ball), `WorldLook.cut`, `WorldTables.shelled`, and in game-render the pass `shells`.
       The shell is in the world's tables, so the CPU twin is cut by the same planes, and an object can be met **as it is
       carved or as its shell whole** (`FullStyle` in the same shell). Drawn through its shell an object is what the
       march draws of it whole, from outside and from inside it, and its materials are where the twin says. At

@@ -11,7 +11,8 @@ import java.util.Objects;
  *
  * @param sky        what a ray that meets nothing sees and surfaces mirror; null is black, and lights nothing
  * @param lights     none leaves only what surfaces emit
- * @param composites none leaves the colour as it was lit, linear and unbounded
+ * @param composites those of the air, and then those of the display ({@link WorldShadelet.Where}); none leaves the colour as it
+ *                   was lit, linear and unbounded
  * @param mirrors    how much of the world itself surfaces mirror, besides the sky
  * @param shadows    how the world keeps its lights from its surfaces
  * @param openness   how the world keeps its sky from them

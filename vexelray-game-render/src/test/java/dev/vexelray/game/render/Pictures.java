@@ -8,6 +8,7 @@ import dev.vexelray.vulkan.present.SampledColorTarget;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -29,6 +30,19 @@ final class Pictures {
 
     /** Draws a frame of {@code techniques}, over black, sharing a depth buffer. Skipped where there is no Vulkan. */
     static Picture draw(int width, int height, RenderTechnique... techniques) {
+        Picture[] drawn = new Picture[1];
+        onADevice(device -> {
+            try (SampledColorTarget target = new SampledColorTarget(device, width, height, true);
+                 SampledTechniqueHost host = new SampledTechniqueHost(target, List.of(techniques))) {
+                host.render(0, 0, 0, 1);
+                drawn[0] = new Picture(width, height, target.read());
+            }
+        });
+        return drawn[0];
+    }
+
+    /** Does something with a device. Skipped where there is no Vulkan. */
+    static void onADevice(Consumer<VulkanDevice> body) {
         VulkanInstance instance;
         try {
             instance = new VulkanInstance("vexelray-game-render test", List.of());
@@ -40,11 +54,8 @@ final class Pictures {
             Optional<VulkanInstance.DeviceSelection> selection = instance.selectGraphicsDevice();
             assumeTrue(selection.isPresent(), "no device with a graphics queue");
             try (VulkanDevice device = new VulkanDevice(instance.handle(), selection.orElseThrow(),
-                    new VulkanDevice.Request(false, null, 1));
-                 SampledColorTarget target = new SampledColorTarget(device, width, height, true);
-                 SampledTechniqueHost host = new SampledTechniqueHost(target, List.of(techniques))) {
-                host.render(0, 0, 0, 1);
-                return new Picture(width, height, target.read());
+                    new VulkanDevice.Request(false, null, 1))) {
+                body.accept(device);
             }
         }
     }

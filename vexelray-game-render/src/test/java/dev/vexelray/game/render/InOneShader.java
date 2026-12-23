@@ -1,8 +1,6 @@
 package dev.vexelray.game.render;
 
 import dev.supirvast.vastir.core.BinaryOp;
-import dev.supirvast.vastir.core.Buffer;
-import dev.supirvast.vastir.core.Builtin;
 import dev.supirvast.vastir.core.CoreModule;
 import dev.supirvast.vastir.core.EntryPoint;
 import dev.supirvast.vastir.core.Expr;
@@ -13,38 +11,54 @@ import dev.supirvast.vastir.core.PushConstants;
 import dev.supirvast.vastir.core.Region;
 import dev.supirvast.vastir.core.ShaderStage;
 import dev.supirvast.vastir.core.Statement;
-import dev.supirvast.vastir.shader.ContentHash;
-import dev.supirvast.vastir.shader.ShaderSource;
+import dev.supirvast.vastir.lower.CoreToSpirv;
 import dev.supirvast.vastir.type.Type;
+import dev.supirvast.vulkan.Vk;
+import dev.supirvast.vulkan.VulkanDevice;
+import dev.vexelray.engine.FrameContext;
+import dev.vexelray.engine.RenderTechnique;
+import dev.vexelray.engine.TechniqueContext;
+import dev.vexelray.engine.vulkan.VulkanTechniqueContext;
 import dev.vexelray.game.shadelets.WorldComposition;
+import dev.vexelray.game.shadelets.WorldTables;
 import dev.vexelray.shader.Lens;
+import dev.vexelray.vulkan.present.DrawCommands;
+import dev.vexelray.vulkan.present.GraphicsPipeline;
+import dev.vexelray.vulkan.present.StorageBuffer;
 
+import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
-import static dev.vexelray.ir.Ir.F32;
+import static dev.vexelray.game.render.WorldCode.ASPECT;
+import static dev.vexelray.game.render.WorldCode.CAMERA;
+import static dev.vexelray.game.render.WorldCode.ENVIRONMENT;
+import static dev.vexelray.game.render.WorldCode.OBJECTS;
+import static dev.vexelray.game.render.WorldCode.OBJECTS_AT;
+import static dev.vexelray.game.render.WorldCode.PIXEL;
+import static dev.vexelray.game.render.WorldCode.TABLES;
+import static dev.vexelray.game.render.WorldCode.declare;
+import static dev.vexelray.game.render.WorldCode.encoded;
+import static dev.vexelray.game.render.WorldCode.let;
+import static dev.vexelray.game.render.WorldCode.read;
+import static dev.vexelray.game.render.WorldCode.set;
+import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
 import static dev.vexelray.ir.Ir.V2;
 import static dev.vexelray.ir.Ir.V3;
 import static dev.vexelray.ir.Ir.V4;
 import static dev.vexelray.ir.Ir.add;
 import static dev.vexelray.ir.Ir.broadcast;
-import static dev.vexelray.ir.Ir.clamp;
 import static dev.vexelray.ir.Ir.div;
-import static dev.vexelray.ir.Ir.eq;
 import static dev.vexelray.ir.Ir.f;
 import static dev.vexelray.ir.Ir.i;
 import static dev.vexelray.ir.Ir.length;
 import static dev.vexelray.ir.Ir.lt;
 import static dev.vexelray.ir.Ir.max;
-import static dev.vexelray.ir.Ir.mix;
 import static dev.vexelray.ir.Ir.mul;
 import static dev.vexelray.ir.Ir.neg;
 import static dev.vexelray.ir.Ir.scale;
-import static dev.vexelray.ir.Ir.step;
 import static dev.vexelray.ir.Ir.sub;
 import static dev.vexelray.ir.Ir.toInt;
-import static dev.vexelray.ir.Ir.v2;
 import static dev.vexelray.ir.Ir.v3;
 import static dev.vexelray.ir.Ir.v4;
 import static dev.vexelray.ir.Ir.x;
@@ -52,76 +66,72 @@ import static dev.vexelray.ir.Ir.y;
 import static dev.vexelray.ir.Ir.z;
 
 /**
- * The fragment stage that marches a composition: every object in the world's list, in one march. A game subclasses it
- * with a public no-argument constructor saying what its world is composed of, and its build (the supirvast plugin's
- * {@code compile-shaders}) lowers it to SPIR-V ahead of time.
- *
- * <p>It is the picture's side of {@code Twin.cast}: at every point of a ray it takes the nearest surface, moves as far as
- * that proves clear, and stops when it is within {@link March} of one. It writes depth in the
- * lens's convention on every path, and the colour as every target of the stack takes it, encoded as sRGB.
+ * A world drawn by one shader that marches it, lights it and shows it, as the engine did before it had passes: what the
+ * standard pipeline's picture is held to.
  */
-public abstract class WorldShader implements ShaderSource {
+final class InOneShader implements RenderTechnique {
 
-    /** The world's tables, in the technique's own set 0. */
-    static final Buffer TABLES = new Buffer("worldTables", 0, 0, F32);
+    private static final int PUSH_BYTES = WorldCode.PUSH_FLOATS * Float.BYTES;
 
-    // The push constants, one float each.
-    static final int CAMERA = 0;
-    static final int ASPECT = Camera.FLOATS;
-    static final int PIXEL = ASPECT + 1;
-    static final int ENVIRONMENT = PIXEL + 1;
-    static final int OBJECTS_AT = ENVIRONMENT + 1;
-    static final int OBJECTS = OBJECTS_AT + 1;
-    static final int PUSH_FLOATS = OBJECTS + 1;
-
-    private static final List<String> MEMBERS = List.of("s", "yz", "zx", "xy", "eyeX", "eyeY", "eyeZ", "aspect", "pixel",
-            "environment", "objectsAt", "objects");
-
-    private final WorldComposition composition;
+    private final CoreModule code;
     private final Lens lens;
-    private final March march;
-    private CoreModule module;
-    private String name;
+    private final WorldTables tables;
+    private final Camera.Numbers camera;
+    private final float[] push = new float[WorldCode.PUSH_FLOATS];
+    private GraphicsPipeline pipeline;
+    private StorageBuffer buffer;
+    private DrawCommands commands;
+    private MemorySegment pushed;
 
-    protected WorldShader(WorldComposition composition, Lens lens, March march) {
-        this.composition = Objects.requireNonNull(composition, "composition");
-        this.lens = Objects.requireNonNull(lens, "lens");
-        this.march = Objects.requireNonNull(march, "march");
-    }
-
-    public final WorldComposition composition() {
-        return composition;
-    }
-
-    /** What it projects through: a {@link Camera} of this picture has this lens, and so has every other technique in it. */
-    public final Lens lens() {
-        return lens;
-    }
-
-    public final March march() {
-        return march;
-    }
-
-    /** By the code itself, so SPIR-V compiled from any other is never loaded for it: nobody has a revision to move. */
-    @Override
-    public final synchronized String name() {
-        if (name == null) {
-            name = "world.frag." + ContentHash.of(module(), target());
-        }
-        return name;
+    InOneShader(WorldComposition composition, Lens lens, March march, WorldTables tables, Camera.Numbers camera) {
+        this.code = code(composition, lens, march);
+        this.lens = lens;
+        this.tables = tables;
+        this.camera = camera;
+        push[ENVIRONMENT] = tables.environment();
+        push[OBJECTS_AT] = tables.objectsAt();
+        push[OBJECTS] = tables.objects();
     }
 
     @Override
-    public final synchronized CoreModule module() {
-        if (module == null) {
-            module = build();
-        }
-        return module;
+    public void realize(TechniqueContext ctx) {
+        VulkanDevice device = ((VulkanTechniqueContext) ctx).device();
+        float[] floats = tables.floats();
+        buffer = new StorageBuffer(device, floats.length, TABLES.binding());
+        buffer.update(floats, floats.length);
+        pipeline = new GraphicsPipeline(device, ctx.renderPass(), ctx.width(), ctx.height(),
+                new CoreToSpirv().lower(new ScreenVertex().module()).toByteArray(), "main",
+                new CoreToSpirv().lower(code).toByteArray(), "main",
+                new GraphicsPipeline.Config(0, List.of(), new long[] {buffer.descriptorSetLayout()}, false,
+                        Vk.SHADER_STAGE_FRAGMENT_BIT, PUSH_BYTES, true)
+                        .withDepth(GraphicsPipeline.Config.Depth.TEST_AND_WRITE));
+        commands = new DrawCommands(device);
+        pushed = commands.allocatePushConstants(PUSH_BYTES);
     }
 
-    private CoreModule build() {
+    @Override
+    public void record(FrameContext frame) {
+        MemorySegment cmd = frame.commandBuffer();
+        Camera.read(camera, push);
+        push[ASPECT] = frame.width() / (float) frame.height();
+        push[PIXEL] = (float) (1 / (frame.height() * lens.focalLength()));
+        commands.bindPipeline(cmd, pipeline);
+        commands.bindDescriptorSet(cmd, pipeline, 0, buffer.descriptorSet());
+        MemorySegment.copy(push, 0, pushed, JAVA_FLOAT, 0, push.length);
+        commands.pushFragment(cmd, pipeline, pushed, PUSH_BYTES);
+        commands.draw(cmd, 3);
+    }
+
+    @Override
+    public void close() {
+        pipeline.close();
+        buffer.close();
+        commands.close();
+    }
+
+    static CoreModule code(WorldComposition composition, Lens lens, March march) {
         WorldComposition.Functions world = composition.functions(TABLES);
-        PushConstants pc = new PushConstants(MEMBERS.stream().map(m -> new PushConstants.Member(m, F32)).toList());
+        PushConstants pc = WorldCode.block();
         InterfaceVar uv = InterfaceVar.input("vUv", 0, V2);
         InterfaceVar fragColor = InterfaceVar.output("fragColor", 0, V4);
         double far = lens.clipDepth().far();
@@ -183,11 +193,13 @@ public abstract class WorldShader implements ShaderSource {
                                 new Expr.Call(world.normalAt(), List.of(read(nearest), read(p), read(within)))),
                         set(colour, new Expr.Call(world.shade(), List.of(read(nearest), read(p), read(normal),
                                 neg(along), read(sample), environment, read(within)))),
-                        set(colour, new Expr.Call(world.composite(), List.of(read(colour), along, read(t), environment))),
+                        set(colour, new Expr.Call(world.air(), List.of(read(colour), along, read(t), environment))),
+                        set(colour, new Expr.Call(world.display(), List.of(read(colour), along, read(t), environment))),
                         lens.clipDepth().write(read(t), cosForward)),
                 Region.of(
-                        set(colour, new Expr.Call(world.composite(), List.of(
+                        set(colour, new Expr.Call(world.air(), List.of(
                                 new Expr.Call(world.skyAt(), List.of(environment, along, f(0.0))), along, f(far), environment))),
+                        set(colour, new Expr.Call(world.display(), List.of(read(colour), along, f(far), environment))),
                         lens.clipDepth().missed())));
         body.add(new Statement.InterfaceWrite(fragColor, v4(encoded(x(read(colour))), encoded(y(read(colour))),
                 encoded(z(read(colour))), f(1.0))));
@@ -197,58 +209,5 @@ public abstract class WorldShader implements ShaderSource {
         world.all().forEach(module::addFunction);
         Function main = new Function("main", new Type.FunctionType(Type.VOID, List.of()), new Region(body));
         return module.addEntryPoint(EntryPoint.of(main, ShaderStage.FRAGMENT));
-    }
-
-    /** Linear light as sRGB holds it. */
-    static Expr encoded(Expr linear) {
-        Expr c = clamp(linear, f(0.0), f(1.0));
-        Expr curved = sub(mul(f(1.055), Expr.MathCall.pow(max(c, f(1e-6)), f(1 / 2.4))), f(0.055));
-        return mix(mul(c, f(12.92)), curved, step(f(0.0031308), c));
-    }
-
-    static LocalVar declare(List<Statement> body, String name, Expr value) {
-        LocalVar v = new LocalVar(name, value.type());
-        body.add(new Statement.DeclareVar(v, value));
-        return v;
-    }
-
-    static Expr let(List<Statement> body, String name, Expr value) {
-        return read(declare(body, name, value));
-    }
-
-    static Expr read(LocalVar v) {
-        return new Expr.Read(v);
-    }
-
-    static Statement set(LocalVar v, Expr value) {
-        return new Statement.Assign(v, value);
-    }
-
-    /** The vertex stage under every {@link WorldShader}: one triangle over the whole target, its top left (0, 0). */
-    public static final class Vertex implements ShaderSource {
-
-        @Override
-        public String name() {
-            return "world.vert";
-        }
-
-        @Override
-        public CoreModule module() {
-            Expr index = new Expr.BuiltinRead(Builtin.VERTEX_INDEX);
-            InterfaceVar uv = InterfaceVar.output("vUv", 0, V2);
-            List<Statement> body = new ArrayList<>();
-            LocalVar u = new LocalVar("u", F32);
-            LocalVar v = new LocalVar("v", F32);
-            body.add(new Statement.DeclareVar(u, f(0.0)));
-            body.add(new Statement.DeclareVar(v, f(0.0)));
-            body.add(new Statement.If(eq(index, i(1)), Region.of(set(u, f(2.0))), Region.of()));
-            body.add(new Statement.If(eq(index, i(2)), Region.of(set(v, f(2.0))), Region.of()));
-            body.add(new Statement.BuiltinWrite(Builtin.POSITION, v4(sub(mul(read(u), f(2.0)), f(1.0)),
-                    sub(mul(read(v), f(2.0)), f(1.0)), f(0.0), f(1.0))));
-            body.add(new Statement.InterfaceWrite(uv, v2(read(u), read(v))));
-            body.add(new Statement.ReturnVoid());
-            Function main = new Function("main", new Type.FunctionType(Type.VOID, List.of()), new Region(body));
-            return new CoreModule().addEntryPoint(EntryPoint.of(main, ShaderStage.VERTEX));
-        }
     }
 }

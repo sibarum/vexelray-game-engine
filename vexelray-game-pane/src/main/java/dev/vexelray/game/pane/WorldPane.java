@@ -17,7 +17,8 @@ import java.util.function.Function;
  * {@code @Draw} moves. Whatever is put in {@link #node} is drawn over it.
  *
  * <pre>{@code
- * WorldPane pane = new WorldPane(gui, camera -> List.of(new WorldTechnique(shader, tables, camera)));
+ * WorldPane pane = new WorldPane(gui, camera ->
+ *         List.of(WorldPipeline.standard(shaders, tables, camera).technique()));
  * // and in the view's asked half, in every frame:
  * WorldPane.camera(out, state.view(), state.turn(), x, y, z);
  * }</pre>

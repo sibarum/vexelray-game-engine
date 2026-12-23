@@ -204,7 +204,11 @@ public final class WorldComposition {
         entries(entries, materials, WorldManifest.Role.MATERIAL);
         entries(entries, skies, WorldManifest.Role.SKY);
         entries(entries, lights, WorldManifest.Role.LIGHT);
-        entries(entries, composites, WorldManifest.Role.COMPOSITE);
+        for (int k = 0; k < composites.size(); k++) {
+            WorldShadelet.Composite c = composites.get(k);
+            entries.add(new WorldManifest.Entry(c.name(), c.where() == WorldShadelet.Where.AIR ? WorldManifest.Role.AIR
+                    : WorldManifest.Role.DISPLAY, k, c.style()));
+        }
         return new WorldManifest(entries);
     }
 
@@ -235,12 +239,14 @@ public final class WorldComposition {
      *                   keeps its lights and its sky away, as its {@link Shadows} and {@link Openness} do
      * @param skyAt      {@code vec3 skyAt(int environment, vec3 direction, float roughness)}: the linear light of the sky along
      *                   a unit direction, as a mirror of that roughness finds it; 0 is the sky itself. Black without one
-     * @param composite  {@code vec3 composite(vec3 colour, vec3 direction, float distance, int environment)}: the
-     *                   colour as it reaches the eye along a ray
+     * @param air        {@code vec3 airOver(vec3 colour, vec3 direction, float distance, int environment)}: the light that is
+     *                   left of a colour once it has come along a ray to the eye
+     * @param display    {@code vec3 displayed(vec3 colour, vec3 direction, float distance, int environment)}: what is shown of
+     *                   the light that reached the eye, linear
      * @param all        every function to add to a module, helpers first
      */
     public record Functions(Function distanceAt, Function fieldAt, Function shellAt, Function normalAt,
-                            Function fieldNormalAt, Function shade, Function skyAt, Function composite,
+                            Function fieldNormalAt, Function shade, Function skyAt, Function air, Function display,
                             List<Function> all) {
     }
 
@@ -269,13 +275,14 @@ public final class WorldComposition {
         Function aroundAt = aroundAt(shadow, skyOver);
         Function mirroredAt = mirroredAt(mirror, shadow, normalAt, surfaceAt, aroundAt, lightOn, skyAt);
         Function shade = shade(mirror, surfaceAt, aroundAt, lightOn, mirroredAt);
-        Function composite = composite(tables);
+        Function air = composite(tables, "airOver", WorldShadelet.Where.AIR);
+        Function display = composite(tables, "displayed", WorldShadelet.Where.DISPLAY);
         Set<Function> list = new LinkedHashSet<>(helpers);
         list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, skyAt, skyOver));
         list.addAll(mirror.functions());
         list.addAll(shadow.functions());
-        list.addAll(List.of(surfaceAt, aroundAt, lightOn, mirroredAt, shade, composite));
-        return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, skyAt, composite,
+        list.addAll(List.of(surfaceAt, aroundAt, lightOn, mirroredAt, shade, air, display));
+        return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, skyAt, air, display,
                 List.copyOf(list));
     }
 
@@ -736,7 +743,7 @@ public final class WorldComposition {
         return new Function(name, new Type.FunctionType(V3, parameters), new Region(body));
     }
 
-    private Function composite(Buffer tables) {
+    private Function composite(Buffer tables, String name, WorldShadelet.Where where) {
         Expr environment = new Expr.Param(3, I32);
         var ray = new WorldShadelet.Ray(new Expr.Param(1, V3), new Expr.Param(2, F32));
         LocalVar colour = new LocalVar("colour", V3);
@@ -750,13 +757,15 @@ public final class WorldComposition {
                     Map<Integer, Region> branches = new TreeMap<>();
                     for (int k = 0; k < composites.size(); k++) {
                         WorldShadelet.Composite c = composites.get(k);
-                        branches.put(k, Region.of(new Statement.Assign(colour,
-                                c.composite(new Expr.Read(colour), ray, worldView(c.style(), tables, entry)))));
+                        if (c.where() == where) {
+                            branches.put(k, Region.of(new Statement.Assign(colour,
+                                    c.composite(new Expr.Read(colour), ray, worldView(c.style(), tables, entry)))));
+                        }
                     }
                     return branches;
                 });
         body.add(new Statement.Return(new Expr.Read(colour)));
-        return new Function("composite", new Type.FunctionType(V3, List.of(V3, V3, F32, I32)), new Region(body));
+        return new Function(name, new Type.FunctionType(V3, List.of(V3, V3, F32, I32)), new Region(body));
     }
 
     // --- the pieces ---

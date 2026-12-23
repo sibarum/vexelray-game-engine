@@ -11,8 +11,7 @@ import dev.vexelray.game.fractal.OrbitStyleLayout;
 import dev.vexelray.game.math.Rotor;
 import dev.vexelray.game.math.Vec;
 import dev.vexelray.game.render.March;
-import dev.vexelray.game.render.ShellShader;
-import dev.vexelray.game.render.WorldShader;
+import dev.vexelray.game.render.WorldShaders;
 import dev.vexelray.game.shadelets.BoxStyle;
 import dev.vexelray.game.shadelets.BoxStyleLayout;
 import dev.vexelray.game.shadelets.CoatStyle;
@@ -156,18 +155,12 @@ final class Sponge {
         return Shell.of(planes);
     }
 
-    /** What draws the things in it that have shells. */
-    public static final class Shells extends ShellShader {
-        public Shells() {
-            // Half of what the gem's estimate says: twice as fast as what is proved of it, and nearer the truth in as many steps.
-            super(COMPOSITION, LENS, new March(192, 5e-4, 0.5));
-        }
-    }
-
     /** What draws it, lowered to SPIR-V by the build. */
-    public static final class Shader extends WorldShader {
-        public Shader() {
-            super(COMPOSITION, LENS, March.DEFAULT);
+    public static final class Shaders extends WorldShaders {
+        public Shaders() {
+            // In the shells, half of what the gem's estimate says: twice as fast as what is proved of it, and nearer the truth in
+            // as many steps.
+            super(COMPOSITION, LENS, March.DEFAULT, new March(192, 5e-4, 0.5));
         }
     }
 }

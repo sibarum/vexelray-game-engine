@@ -6,8 +6,7 @@ import dev.vexelray.game.demo.Messages.Seen;
 import dev.vexelray.game.math.Rotor;
 import dev.vexelray.game.math.Vec;
 import dev.vexelray.game.pane.WorldPane;
-import dev.vexelray.game.render.ShellTechnique;
-import dev.vexelray.game.render.WorldTechnique;
+import dev.vexelray.game.render.WorldPipeline;
 import dev.vexelray.game.shadelets.WorldTables;
 import dev.vexelray.gui.core.Drawn;
 import dev.vexelray.gui.core.Frame;
@@ -84,8 +83,8 @@ final class Screen implements AutoCloseable {
         this.gui = gui;
         this.going = going;
         WorldTables tables = Sponge.place().tables();
-        pane = new WorldPane(gui, camera -> List.of(new WorldTechnique(new Sponge.Shader(), tables, camera),
-                new ShellTechnique(new Sponge.Shells(), tables, camera)));
+        pane = new WorldPane(gui, camera ->
+                List.of(WorldPipeline.standard(new Sponge.Shaders(), tables, camera).technique()));
         where = gui.text("").textColor(gui.theme().color(Role.INK));
         Node hint = gui.text("W A S D to walk   ·   drag to look   ·   Space to jump")
                 .textColor(gui.theme().color(Role.INK));

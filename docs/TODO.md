@@ -74,18 +74,14 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       nothing checks it. A source that said how far it reaches would let the table work it out.
 - [ ] **`Light.of(Shading)` with a style.** vexelray-shader's lights have their numbers in their code, so each is a
       composition of its own.
-- [ ] **What a mirror shows is not in the air** (game-shadelets, `mirroredAt`). Fog is a composite and so is tone, and a
-      composite does not say which it is, so neither is put on what a reflected ray met. In a thin fog it does not show.
+- [ ] **What a mirror shows is not in the air** (game-shadelets, `mirroredAt`). A composite says now that it is of the
+      air, so `airOver` could be put on what a reflected ray met; nothing does. In a thin fog it does not show.
 - [ ] **A mirror in a mirror shows the sky**, since a shader cannot call itself. A second bounce would be a loop.
 - [ ] **A rough mirror's ray has a hard edge** (game-shadelets, `mirror.svl`). It widens with roughness, so what it meets is
       smoothed, but it meets a thing or does not. How near it passed what it missed could soften that.
 - [ ] **The code of reflections costs where nothing is reflected**: the demo's march went from 3 to about 4.2 ms at 1920 x 1080
       with no mirror among what it marches. A world whose marched things are all matt could have its march built without.
       One loop for a surface's two rays, in place of two calls, was tried and took twice as long.
-- [ ] **What a pixel does not show is lit all the same** (game-render). The march lights the wall behind the ball, and then the ball is
-      lit over it; each shell lights what a nearer one hides. Lighting is now most of a frame, 20 to 30 ms of it at 1920 x 1080 in
-      the demo, so finding what is seen first and lighting it once, in a pass of its own, is the next thing to win. That pass
-      could also look for the sky at fewer pixels than it draws.
 - [ ] **How open a point is, is a guess** (game-shadelets, `shadow.svl`). Six cones by the nearest thing in each: beside a wall as high
       as it is far a surface finds 0.71 of the sky and not 0.85, under a small ball 0.75 and not 0.94. On a wide flat floor in the shade
       the cones' edges show as faint folds. What bounces about is a number (`Openness.rest`), and the sun's own light does not
@@ -127,21 +123,26 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       distance to a convex solid would cure it.
 - [ ] **Relief is only in the light** (game-shadelets, `ReliefStyle`). The face stays flat: no parallax, a straight outline, and
       nothing for a body to feel. Etched into the shape it would need a bound on how steep a trap is.
-- [ ] **Shells never move** (game-render, `ShellTechnique`): where each is comes from the tables, once, as
-      `WorldTechnique`'s objects do.
-- [ ] **A hidden shell is still marched** (game-render, `ShellShader`). It writes its own depth, so nothing is tested before it
+- [ ] **Shells never move** (game-render, `ShellPass`): where each is comes from the tables, once, as the marched
+      objects do.
+- [ ] **A hidden shell is still marched** (game-render, `ShellCode`). It writes its own depth, so nothing is tested before it
       runs. Vulkan's conservative depth would let what is behind something nearer be skipped.
 - [ ] **Pressing against a carved thing costs a body 1 to 2 ms a step** (game-character), and 0.4 to 0.7 in the open, in the demo;
       measured once on 2026-12-22 on a JVM without Graal's compiler. Far things are skipped by their shells already.
 - [ ] **Far detail shimmers, and edges are jagged** (game-render). A pixel is one ray, and a sponge has all its levels at any
       distance. Levels by footprint are step 8's; nothing is planned for edges.
-- [ ] **A technique's world never changes** (game-render, `WorldTechnique`). Its tables are uploaded once. Objects that move
+- [ ] **A pipeline's world never changes** (game-render, `WorldShared`). Its tables are uploaded once. Objects that move
       need the buffer written per frame in flight, or fed from the world's lane.
-- [ ] **A march asks every object at every step** (game-render, `WorldShader`). Fine for the demo's two. Culling is open
+- [ ] **A march asks every object at every step** (game-render, `WorldCode`). Fine for the demo's two. Culling is open
       question 4.
 - [ ] **A technique's GPU time is not told in a game** (vexelray-engine-embedded, `DrawTimes`): it reports only once a compute
       context on the device has calibrated its clock, and a game with no compute has none. The step 4 timings were made
       offscreen by hand.
+- [ ] **A game's own pass has no help reading the world** (game-render). The tables, the ray of a pixel and the frame's numbers
+      (`WorldShared`, `WorldCode`) are the engine's own passes' alone. Step 4 of docs/pipeline.md writes passes as a game would, and
+      will say what to open.
+- [ ] **Nothing has checked the passes' synchronisation but the picture** (game-render, vexelray). Vulkan's validation layer is not
+      installed here.
 - [ ] **An idle game still turns the window's loop** (game-demo). With nobody moving no frame is drawn, but `ottermate frames`
       shows the loop waking about 60 times a second, half a millisecond each. Not looked into: likely the world's own beat,
       a `Timer` message on the bus. A world at rest could also ask for none.
