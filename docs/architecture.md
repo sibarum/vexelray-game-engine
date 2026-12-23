@@ -472,6 +472,9 @@ transparency, the overlay, tone), and a game replaces any pass, adds its own, or
 the uber shader are the fine-grained hook; passes are the coarse one. Both hosts take whatever pipeline the game
 gives, because `-render` builds it and they only run it.
 
+The design is [pipeline.md](pipeline.md), proposed 2026-12-23: passes that meet only through named pictures, and what a
+surface asks of the world (shadow, sky, mirror) as roles whose answers are chosen.
+
 ### Animation and armatures (game-anim)
 
 - **An armature is a tree of bones, each a motor** relative to its parent. A pose is a column of motors; a clip is
