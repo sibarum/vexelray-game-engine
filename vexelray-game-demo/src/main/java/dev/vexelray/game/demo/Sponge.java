@@ -28,9 +28,13 @@ import dev.vexelray.game.shadelets.FullStyle;
 import dev.vexelray.game.shadelets.FullStyleLayout;
 import dev.vexelray.game.shadelets.ReliefStyle;
 import dev.vexelray.game.shadelets.ReliefStyleLayout;
-import dev.vexelray.game.shadelets.Mirrors;
-import dev.vexelray.game.shadelets.Openness;
-import dev.vexelray.game.shadelets.Shadows;
+import dev.vexelray.canvas.shadelet.Look;
+import dev.vexelray.game.shadelets.MirrorRayStyle;
+import dev.vexelray.game.shadelets.MirrorRayStyleLayout;
+import dev.vexelray.game.shadelets.ShadowRayStyle;
+import dev.vexelray.game.shadelets.ShadowRayStyleLayout;
+import dev.vexelray.game.shadelets.SkyConesStyle;
+import dev.vexelray.game.shadelets.SkyConesStyleLayout;
 import dev.vexelray.game.shadelets.Shell;
 import dev.vexelray.game.shadelets.SkyStyle;
 import dev.vexelray.game.shadelets.SkyStyleLayout;
@@ -131,12 +135,13 @@ final class Sponge {
         int gem = world.shelled(jewel, gem(), 1.9f, GROUND + 1.3f, -2.4f, 1.3f);
         int plain = world.shelled(full, Shell.box(0.45f, 0.5f, 0.45f).turned(Rotor.turn(Vec.X, Vec.Z, 0.4)),
                 -2.1f, GROUND + 0.5f, -3.4f, 1);
+        Look.Use shadow = ShadowRayStyleLayout.use("shadow-ray", new ShadowRayStyle(96, 40, 0.5f));
         world.environment(new Environment(SkyStyleLayout.use("sky", SKY),
                 List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.rgb(1, 0.88f, 0.70f), 3.2f, 0.012f))),
                 List.of(FogStyleLayout.use("fog", new FogStyle(HORIZON, 0.005f)),
                         ToneStyleLayout.use("tone", new ToneStyle(1.2f))))
-                .seenBy(new Mirrors(96, 40, 0.5f))
-                .shaded(new Shadows(96, 40, 0.5f), new Openness(6, 8, 0.6f)));
+                .shaded(shadow, SkyConesStyleLayout.use("sky-cones", new SkyConesStyle(6, 8, 0.6f)))
+                .mirroring(MirrorRayStyleLayout.use("mirror-ray", new MirrorRayStyle(96, 40, 0.5f))));
         return new Place(world.build(), new int[] {sponge, ground, ball, block, gem, plain});
     }
 

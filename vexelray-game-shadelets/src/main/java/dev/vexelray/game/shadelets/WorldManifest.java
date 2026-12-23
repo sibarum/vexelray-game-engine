@@ -11,7 +11,7 @@ import java.util.Optional;
  */
 public record WorldManifest(List<Entry> entries) {
 
-    public enum Role { SOURCE, MODIFIER, MATERIAL, SKY, LIGHT, AIR, DISPLAY }
+    public enum Role { SOURCE, MODIFIER, MATERIAL, SKY, LIGHT, SHADOW, OPENNESS, MIRROR, AIR, DISPLAY }
 
     /**
      * One compiled shadelet.

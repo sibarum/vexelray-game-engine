@@ -1,5 +1,6 @@
 package dev.vexelray.game.shadelets;
 
+import dev.vexelray.canvas.shadelet.Look;
 import dev.vexelray.canvas.Color;
 import org.junit.jupiter.api.Test;
 
@@ -28,8 +29,14 @@ class ShadowTest {
 
     private static final WorldLook CHALK = WorldLook.of(SphereStyleLayout.use("sphere", new SphereStyle(1)), chalk());
 
-    private static dev.vexelray.canvas.shadelet.Look.Use chalk() {
+    private static Look.Use chalk() {
         return SolidStyleLayout.use("solid", new SolidStyle(WHITE, 1, 0, 0));
+    }
+
+    private static final Look.Use SHADOW = ShadowRayStyleLayout.use("shadow-ray", new ShadowRayStyle(200, 50, 0));
+
+    private static Look.Use cones(float reach, float rest) {
+        return SkyConesStyleLayout.use("sky-cones", new SkyConesStyle(6, reach, rest));
     }
 
     private static WorldLook box(float x, float y, float z) {
@@ -37,14 +44,14 @@ class ShadowTest {
     }
 
     /** The share of the light that is left at points of one object, for what the world is as {@code build} makes it. */
-    private static float[] left(String name, Environment bare, Shadows shadows, Openness openness,
+    private static float[] left(String name, Environment bare, Look.Use shadow, Look.Use openness,
                                 java.util.function.ToIntFunction<WorldTables.Builder> build, List<float[]> points, float[] normal) {
         WorldComposition.Functions functions = CoreWorld.composition().functions(Backends.TABLES);
         float[][][] lit = new float[2][][];
         for (int k = 0; k < 2; k++) {
             WorldTables.Builder world = WorldTables.of(CoreWorld.composition());
             int object = build.applyAsInt(world);
-            WorldTables tables = world.environment(k == 0 ? bare : bare.shaded(shadows, openness)).build();
+            WorldTables tables = world.environment(k == 0 ? bare : bare.shaded(shadow, openness)).build();
             float[][] rows = points.stream().map(p -> new float[] {object, p[0], p[1], p[2], normal[0], normal[1],
                     normal[2], VIEW[0], VIEW[1], VIEW[2], 0, 1, 0, 0, tables.environment(), EPS}).toArray(float[][]::new);
             lit[k] = Backends.call(name, functions.shade(), functions.all(), tables.floats(), 2e-3, rows);
@@ -68,7 +75,7 @@ class ShadowTest {
                 points.add(new float[] {x * 0.2f, 0, z * 0.2f});
             }
         }
-        float[] left = left(shelled ? "shelled" : "ball", SUNNY, new Shadows(200, 50, 0), Openness.NONE, world -> {
+        float[] left = left(shelled ? "shelled" : "ball", SUNNY, SHADOW, null, world -> {
             if (shelled) {
                 world.shelled(CHALK, Shell.box(1.1f, 1.1f, 1.1f), 0, BALL_Y, 0, RADIUS);
             } else {
@@ -118,13 +125,13 @@ class ShadowTest {
                     Shell.box(1, 1, 1), 0, 3, 0, 1);
         };
         List<float[]> top = List.of(new float[] {0, 4, 0}, new float[] {-0.99f, 4, -0.99f}, new float[] {0.99f, 4, 0.99f});
-        for (float share : left("top", SUNNY, new Shadows(200, 50, 0), Openness.NONE, cube, top, UP)) {
+        for (float share : left("top", SUNNY, SHADOW, null, cube, top, UP)) {
             assertEquals(1, share, 1e-5);
         }
     }
 
     private static float open(String name, java.util.function.ToIntFunction<WorldTables.Builder> build, float reach) {
-        return left(name, OVERCAST, Shadows.NONE, new Openness(6, reach, 0), build, List.of(new float[] {0, 0, 0}), UP)[0];
+        return left(name, OVERCAST, null, cones(reach, 0), build, List.of(new float[] {0, 0, 0}), UP)[0];
     }
 
     /**
@@ -165,7 +172,7 @@ class ShadowTest {
             return floor(world);
         };
         assertEquals(0, open("lid", lid, 10), 0.02);
-        float rest = left("rest", OVERCAST, Shadows.NONE, new Openness(6, 10, 0.5f), lid, List.of(new float[] {0, 0, 0}), UP)[0];
+        float rest = left("rest", OVERCAST, null, cones(10, 0.5f), lid, List.of(new float[] {0, 0, 0}), UP)[0];
         assertTrue(rest > 0.4 && rest <= 0.5, "half, but for what it would mirror: " + rest);
         // Farther off than it looks, a lid is not there.
         assertEquals(1, open("high lid", world -> {

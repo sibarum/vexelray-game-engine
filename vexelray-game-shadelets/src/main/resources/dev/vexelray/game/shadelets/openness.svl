@@ -1,0 +1,105 @@
+// How open a point is to the sky, by a few cones that ask how near everything there is to see comes to them. `but` is left out of
+// it, as it is of a shadow.
+
+extern fn table(at: i32) -> f32;                          // the world's tables
+extern fn ballAround(object: i32) -> vec4;
+extern fn shellAt(object: i32, p: vec3) -> f32;
+extern fn distanceAt(object: i32, p: vec3) -> vec4;
+extern fn skyAt(environment: i32, along: vec3, roughness: f32) -> vec3;
+
+const CONES = 6;
+const STEPS = 10;             // the most a cone takes past one thing
+const SHUT = 0.05;            // as little of a cone as this is none
+
+/* What a thing's shell leaves open of a cone, or if the point is inside that, what the thing itself does: `open` at the most. */
+fn past(object: i32, carved: bool, p: vec3, along: vec3, from: f32, to: f32, before: f32) -> f32 {
+    var open = before;
+    var t = from;
+    for step in 0..STEPS {
+        if t >= to { break; }
+        var clear = 0.0;
+        if carved { clear = distanceAt(object, p + along * t).x; } else { clear = shellAt(object, p + along * t); }
+        open = min(open, clear / (0.5 * t));
+        if open <= SHUT { return SHUT; }
+        // The ball at the next t reaches back to where this one ended.
+        t += clear + 0.5 * t;
+    }
+    return open;
+}
+
+/*
+ * What is left of the sky over a point: of each colour in .xyz, and in .w of the whole. One cone is about the normal and the
+ * others stand around it at 60 degrees: six cover the half it faces. Each is worth what a matt surface makes of it, and each finds the
+ * sky it points at.
+ *
+ * A cone is 30 degrees to a side, and the ball that just fits it at t is t/2 across its radius: over a flat floor the lowest cones
+ * just touch it, and are open. How much of the narrowest such ball is clear says how open the cone is, and what comes in from a side shuts
+ * little of it until it is near the middle.
+ */
+fn left(asked: i32, reach: f32, environment: i32, seen: i32, but: i32, p: vec3, smooth: vec3, eps: f32) -> vec4 {
+    let cones = min(asked, CONES);
+    let list = i32(table(seen));
+    let count = i32(table(seen + 1));
+    // Two directions along the surface that turn with it and jump nowhere but on what leans well down.
+    let s = if smooth.y < -0.6 { -1.0 } else { 1.0 };
+    let a = -1 / (s + smooth.y);
+    let b = smooth.x * smooth.z * a;
+    let one = vec3(1 + s * smooth.x * smooth.x * a, -s * smooth.x, s * b);
+    let other = vec3(b, -smooth.z, s + smooth.z * smooth.z * a);
+    let sides = max(f32(cones - 1), 1);
+    var along = [smooth, smooth, smooth, smooth, smooth, smooth];
+    var clear = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+    for k in 1..cones {
+        let turn = 6.2831853 * f32(k) / sides;
+        along[k] = 0.5 * smooth + 0.8660254 * (cos(turn) * one + sin(turn) * other);
+    }
+    let from = max(reach * 0.015, 4 * eps);
+    for n in 0..count {
+        let object = i32(table(list + n));
+        if object == but { continue; }
+        let ball = ballAround(object);
+        let to = ball.xyz - p;
+        let round = ball.w < 1e29;
+        // Too far off, or under the surface.
+        if round && (dot(to, to) > sq(reach + ball.w) || dot(to, smooth) < -ball.w) { continue; }
+        // From outside, a carved thing is as good as whole.
+        let carved = !round || shellAt(object, p) < 0;
+        for k in 0..cones {
+            if clear[k] <= SHUT { continue; }
+            var start = from;
+            var end = reach;
+            if round {
+                let middle = dot(to, along[k]);
+                let near = ball.w + 0.5 * max(middle + ball.w, 0);
+                if near * near <= dot(to, to) - middle * middle || middle + near <= 0 { continue; }
+                start = max(from, 0.5 * (middle - ball.w));
+                end = min(reach, middle + ball.w);
+            }
+            clear[k] = past(object, carved, p, along[k], start, end, clear[k]);
+        }
+    }
+    var found = vec3(0);
+    var all = vec3(0);
+    var open = 0.0;
+    for k in 0..cones {
+        let share = if cones == 1 { 1.0 } else { if k == 0 { 0.25 } else { 0.75 / sides } };
+        let shut = (1 - clear[k]) / (1 - SHUT);
+        let free = 1 - shut * shut;
+        let sky = share * skyAt(environment, along[k], 0.5);
+        open += share * free;
+        all += sky;
+        found += sky * free;
+    }
+    return vec4(found / max(all, 1e-6), open);
+}
+
+/*
+ * What a matt surface shows of the sky, `whole` of it over it and `left` of that. Where a cone is closed there is some other
+ * surface, taken to be like this one, and lit by `rest` of what the sky would have given: by no one side of it, so without its
+ * colour.
+ */
+fn bounced(left: vec4, whole: vec3, albedo: vec3, rest: f32) -> vec3 {
+    // Of the sky's own average, which is nearer the truth than six looks at it.
+    let about = dot(whole, vec3(0.2126, 0.7152, 0.0722)) * (1 - left.w) * rest;
+    return whole * left.xyz + about * albedo;
+}

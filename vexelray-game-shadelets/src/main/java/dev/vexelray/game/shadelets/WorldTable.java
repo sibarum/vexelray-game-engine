@@ -19,7 +19,7 @@ import java.util.stream.Stream;
  * <p>A look is written the first time it is asked for and never again, so its offset lasts. <b>What a missing shadelet
  * does depends on what it was for.</b> A look whose source or modifier the shader does not have is refused: without it
  * the object would be another shape, and the world stands on, picks and collides with shapes. A missing material, sky,
- * light or composite is left out and said once through {@link Diagnostics#dropped}, as the canvas does with its painters.
+ * light, answer or composite is left out and said once through {@link Diagnostics#dropped}, as the canvas does with its painters.
  */
 public final class WorldTable {
 
@@ -68,8 +68,12 @@ public final class WorldTable {
         if (known != null) {
             return known;
         }
-        List<Part> sky = environment.sky() == null ? List.of()
-                : optional(List.of(environment.sky()), WorldManifest.Role.SKY);
+        List<List<Part>> named = List.of(one(environment.sky(), WorldManifest.Role.SKY),
+                one(environment.answers().shadow(), WorldManifest.Role.SHADOW),
+                one(environment.answers().openness(), WorldManifest.Role.OPENNESS),
+                one(environment.mirror(), WorldManifest.Role.MIRROR),
+                one(environment.mirrored().shadow(), WorldManifest.Role.SHADOW),
+                one(environment.mirrored().openness(), WorldManifest.Role.OPENNESS));
         List<Part> lights = optional(environment.lights(), WorldManifest.Role.LIGHT);
         List<Part> composites = optional(environment.composites(), WorldManifest.Role.AIR, WorldManifest.Role.DISPLAY);
         for (int k = 1; k < composites.size(); k++) {
@@ -79,24 +83,17 @@ public final class WorldTable {
                         + composites.get(k - 1).entry.name() + "', which is of how that is shown");
             }
         }
-        int[] skyStyle = styles(sky);
+        int[][] namedStyles = named.stream().map(this::styles).toArray(int[][]::new);
         int[] lightStyles = styles(lights);
         int[] compositeStyles = styles(composites);
         int offset = size;
-        put(sky.isEmpty() ? WorldComposition.NO_SKY : sky.getFirst().entry.id());
-        put(sky.isEmpty() ? 0 : skyStyle[0]);
-        put(environment.mirrors().steps());
-        put(environment.mirrors().reach());
-        put(environment.mirrors().trust());
+        for (int k = 0; k < named.size(); k++) {
+            put(named.get(k).isEmpty() ? WorldComposition.NOBODY : named.get(k).getFirst().entry.id());
+            put(named.get(k).isEmpty() ? 0 : namedStyles[k][0]);
+        }
         // The list of what there is to see is whoever's who lays the objects out: none, until they say.
         put(0);
         put(0);
-        put(environment.shadows().steps());
-        put(environment.shadows().reach());
-        put(environment.shadows().trust());
-        put(environment.openness().cones());
-        put(environment.openness().reach());
-        put(environment.openness().rest());
         putWorld(lights, lightStyles);
         putWorld(composites, compositeStyles);
         environments.put(environment, offset);
@@ -255,6 +252,11 @@ private int put(List<Part> parts, int[] styles, int instance, Map<String, Intege
                                     + "to the game's WorldComposition to draw it"));
         }
         return parts;
+    }
+
+    /** The one part a world names in a role, or none. */
+    private List<Part> one(Look.Use use, WorldManifest.Role role) {
+        return use == null ? List.of() : optional(List.of(use), role);
     }
 
     private static Part checked(WorldManifest.Entry entry, Look.Use use) {

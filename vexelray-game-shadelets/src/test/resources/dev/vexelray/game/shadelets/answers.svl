@@ -1,0 +1,23 @@
+// Answers of a game's own, for a test. Two roles call into this one file.
+
+extern fn table(at: i32) -> f32;
+extern fn ballAround(object: i32) -> vec4;
+
+/* A shadow with no march in it: a lamp is hidden by the ball around whatever is in the way. */
+fn pastBalls(seen: i32, but: i32, p: vec3, toward: vec3) -> f32 {
+    let list = i32(table(seen));
+    for k in 0..i32(table(seen + 1)) {
+        let one = i32(table(list + k));
+        let ball = ballAround(one);
+        if one == but || ball.w > 1e29 { continue; }
+        let to = ball.xyz - p;
+        let middle = dot(to, toward);
+        if middle > 0 && dot(to, to) - middle * middle < ball.w * ball.w { return 0.0; }
+    }
+    return 1.0;
+}
+
+/* A mirror that takes some of the sky's colours away. */
+fn tinted(sky: vec3) -> vec3 {
+    return sky * vec3(0.5, 0.25, 1);
+}

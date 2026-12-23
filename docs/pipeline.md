@@ -1,6 +1,6 @@
 # The render pipeline
 
-Status: **steps 1 and 2 of 4 built** (2026-12-23). It details [architecture.md](architecture.md), *A graphics pipeline the game
+Status: **steps 1 to 3 of 4 built** (2026-12-23). It details [architecture.md](architecture.md), *A graphics pipeline the game
 can replace*. The ask, the author's: the whole render pipeline modular, and its architecture in place before anything is
 made fast.
 
@@ -67,7 +67,7 @@ tables. One attachment is enough for now; textures and skinned meshes will want 
 ### Roles, and who answers
 
 The surface model asks the world three things: *how much of this light gets here*, *what is there of the sky*, *what does this mirror
-find*. Each becomes a role with an answer that is chosen, not called by name:
+find*. Each is a role with an answer that is chosen, not called by name:
 
 | Question | Answers |
 | --- | --- |
@@ -75,13 +75,16 @@ find*. Each becomes a role with an answer that is chosen, not called by name:
 | **sky** over a surface | all of it; cones (today's); a picture; later, probes |
 | **mirror** along a ray | the sky; a marched ray (today's); a picture |
 
-- **An answer is a shadelet**, so it is pure, is in the composition, runs on the CPU and is tested there. A game adds its own.
+- **An answer is a shadelet** (`WorldShadelet.Shadow`, `Openness`, `Mirror`), so it is pure, is in the composition, runs on the CPU and is
+  tested there. A game adds its own, in the shader language: what it may ask of the world is what it declares `extern` (`Space`).
 - **A picture is an answer too.** The pass samples it and hands the value to the pure function as an argument. No role ever reads a
   picture itself: the CPU backend has none (vast refuses `SampleTexture`), and it would tie a function to a pass.
 - **The same shadelet serves both ways**: called in line by the light pass, or by a pass of its own that writes its picture at another
   scale. So "the sky at half the pixels" is a line in the pipeline, and no new shader function.
-- **What a mirror meets has no pixel**, so it is lit by in-line answers always, and a pipeline names which: the cheap ones.
-- `Mirrors`, `Shadows` and `Openness` leave the fixed environment record and become their shadelets' styles, as a sun's numbers are.
+- **What a mirror meets has no pixel**, so it is lit by in-line answers always. An environment may name others for it
+  (`Environment.mirroring`), and an answer knows as its code is made if it is asked there (`Asker.mirrored`).
+- **An environment names the answers**, each with its style, as it names a sun: `shadow-ray`, `sky-cones` and `mirror-ray` are the
+  engine's. Where it names nobody, a light goes through everything, all of the sky is there, and a mirror finds the sky.
 
 Materials, lights, skies and composites stay as they are. Composites divide by what they are: fog belongs to `air`, tone to
 `display`. That is also what a reflection lacks today (docs/TODO.md): air without tone.
@@ -125,8 +128,11 @@ Each step leaves the demo's picture as it is, and a test says so. None is for sp
    renderer as it was, one shader that does it all, is in the tests (`InOneShader`), and no pixel of 540,000 is more than one level
    of 255 from it. In five views of the demo, drawn before and after, 99.9 percent of the pixels or more are within a level; the
    rest are along a fractal's edges, where a last bit decides.
-3. **The questions as roles.** Shadow, sky and mirror answered by shadelets; the same picture again. Then with each answer
-   swapped for its simplest.
+3. **The questions as roles** (built). The three roles, the engine's answers to them, and `Question`: a function that answers each by
+   itself, for a pass that does so ahead, and a `shade` that is handed the answers (`WorldComposition.functions(tables, given)`).
+   In the demo's five views 2 pixels of 3,100,000 changed, by one level. `AnswersTest` has a game's own answers, nobody's, and
+   answers handed in, which light a surface as those asked in line do. No pass hands any in yet: the engine's `light` asks in line,
+   and reading a picture there if there is one is for step 4 to add.
 4. **The proof.** Three changes made as a game would make them, without touching the engine: the sky's cones in a pass at half the
    pixels, an outline from `SEEN`, and another `display`. If one needs a change below, the design was wrong there.
 
@@ -139,6 +145,18 @@ and motion), shadow maps, a pass that culls.
 - **Time**: less than it was, since what is drawn over is no longer lit first. Whole frames of the demo at 1920 x 1080 on an RTX 5070 Ti
   Laptop, offscreen, before and after step 2: 28.8 and 21.5 ms at the door, 34.7 and 22.5 by the ball, 39.5 and 36 a way off
   the gem, 38 and 30.5 with it filling the view, 10.8 and 8.4 from afar.
+- **What each question costs**, as its answer is taken away, in the same frames at 1920 x 1080 in ms. The sky's cones are most of it, but
+  for a mirror that fills the view:
+
+  | | all | no shadows | whole sky | sky in mirrors | nobody asked |
+  | --- | --- | --- | --- | --- | --- |
+  | the door | 22.8 | 20.0 | 10.6 | 21.9 | 6.0 |
+  | by the ball | 24.3 | 22.5 | 10.4 | 23.3 | 7.0 |
+  | a way off the gem | 37.0 | 35.6 | 23.1 | 31.3 | 16.3 |
+  | the gem filling the view | 32.4 | 31.1 | 20.2 | 15.9 | 9.7 |
+  | from afar | 8.6 | 7.7 | 5.6 | 8.5 | 4.5 |
+
+- **The choice itself** costs 2 to 6 percent: step 3 made these frames 0.6 to 1.5 ms longer, but not the one from afar, and why is not known (docs/TODO.md).
 - **Some work twice**: the light pass asks for the material's traps again at the point it is given, one question a pixel against the
   hundred or so of its march and its rays.
 - **Glass and smoke** do not fit one surface a pixel. They are drawn after `light`, lit in line.

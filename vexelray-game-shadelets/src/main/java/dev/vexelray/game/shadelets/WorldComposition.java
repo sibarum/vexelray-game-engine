@@ -12,7 +12,6 @@ import dev.supirvast.vastir.core.Statement;
 import dev.supirvast.vastir.type.Type;
 import dev.vexelray.canvas.shadelet.StyleLayout;
 import dev.vexelray.canvas.shadelet.StyleView;
-import dev.vexelray.ir.Ir;
 import dev.vexelray.shader.Bindings;
 import dev.vexelray.shader.ShadingPoint;
 
@@ -70,10 +69,9 @@ import static dev.vexelray.ir.Ir.z;
  *                        material count, (id, shared offset, instance offset) per material,
  *                        cut count,      (id, shared offset, instance offset) per material of a cut face ]
  * shell at S:          [ plane count, radius of the ball around it, (normal x, y, z, distance) per plane ]
- * environment at E:    [ sky id, or -1 | shared offset,
- *                        mirrors: steps | reach | trust | where the list of objects is | how many,
- *                        shadows: steps | reach | trust,
- *                        openness: cones | reach | rest,
+ * environment at E:    [ (id, or -1, shared offset) of its sky, its shadow, its openness and its mirror,
+ *                        and of the shadow and the openness of what is in that mirror,
+ *                        where the list of objects is | how many,
  *                        light count,     (id, shared offset) per light,
  *                        composite count, (id, shared offset) per composite ]
  * </pre>
@@ -104,25 +102,35 @@ public final class WorldComposition {
     /** In a record, the shell of an object that has none. */
     public static final int NO_SHELL = -1;
 
-    /** In an environment, the sky of one that has none. */
-    public static final int NO_SKY = -1;
+    /** In an environment, the sky of one that has none, and whoever answers what nobody does. */
+    public static final int NOBODY = -1;
+
+    /** Where in an environment its shadow is, its openness and its mirror, each an id and where its style is. */
+    private static final int SHADOW = 2;
+    private static final int OPENNESS = 4;
+    private static final int MIRROR = 6;
+
+    /** The same of those that what is in its mirror asks. */
+    private static final int MIRRORED_SHADOW = 8;
+    private static final int MIRRORED_OPENNESS = 10;
+
+    /** Where in an environment the list of what there is to see is said: where it is, and how many. */
+    static final int SEEN_AT = 12;
 
     /** Where in an environment its lights are. */
-    static final int LIGHTS = 13;
+    static final int LIGHTS = 14;
 
-    /** Where in an environment its {@link Mirrors} are, and in them the list of what they see: where it is, and how many. */
-    private static final int MIRRORS = 2;
-    static final int SEEN_AT = MIRRORS + 3;
-
-    /** Where in an environment its {@link Shadows} are, and its {@link Openness}. */
-    private static final int SHADOWS = 7;
-    private static final int OPENNESS = 10;
+    /** Lights whose shadows are given: as many as a picture has numbers. */
+    private static final int GIVEN_LIGHTS = 4;
 
     private final List<WorldShadelet.Source> sources = new ArrayList<>();
     private final List<WorldShadelet.Modifier> modifiers = new ArrayList<>();
     private final List<WorldShadelet.Material> materials = new ArrayList<>();
     private final List<WorldShadelet.Sky> skies = new ArrayList<>();
     private final List<WorldShadelet.Light> lights = new ArrayList<>();
+    private final List<WorldShadelet.Shadow> shadows = new ArrayList<>();
+    private final List<WorldShadelet.Openness> opennesses = new ArrayList<>();
+    private final List<WorldShadelet.Mirror> mirrors = new ArrayList<>();
     private final List<WorldShadelet.Composite> composites = new ArrayList<>();
     private final List<WorldShadelet> all;
     private final List<Function> helpers;
@@ -149,39 +157,28 @@ public final class WorldComposition {
                             + "', the second from '" + name + "': a shared helper is one object");
                 }
             }
+            boolean ofAnObject = shadelet instanceof WorldShadelet.Source || shadelet instanceof WorldShadelet.Modifier
+                    || shadelet instanceof WorldShadelet.Material;
+            if (!ofAnObject && shadelet.style().instanceFloats() > 0) {
+                throw new IllegalArgumentException("'" + name + "' has per-instance fields, but only what is in a look is an "
+                        + "object's: the rest is the world's");
+            }
             switch (shadelet) {
                 case WorldShadelet.Source s -> sources.add(s);
                 case WorldShadelet.Modifier m -> modifiers.add(m);
                 case WorldShadelet.Material m -> materials.add(m);
-                case WorldShadelet.Sky s -> {
-                    if (s.style().instanceFloats() > 0) {
-                        throw perInstance(s);
-                    }
-                    skies.add(s);
-                }
-                case WorldShadelet.Light l -> {
-                    if (l.style().instanceFloats() > 0) {
-                        throw perInstance(l);
-                    }
-                    lights.add(l);
-                }
-                case WorldShadelet.Composite c -> {
-                    if (c.style().instanceFloats() > 0) {
-                        throw perInstance(c);
-                    }
-                    composites.add(c);
-                }
+                case WorldShadelet.Sky s -> skies.add(s);
+                case WorldShadelet.Light l -> lights.add(l);
+                case WorldShadelet.Shadow s -> shadows.add(s);
+                case WorldShadelet.Openness o -> opennesses.add(o);
+                case WorldShadelet.Mirror m -> mirrors.add(m);
+                case WorldShadelet.Composite c -> composites.add(c);
             }
         }
         if (sources.isEmpty()) {
             throw new IllegalArgumentException("a world with no source has no shapes");
         }
         helpers = List.copyOf(functions.values());
-    }
-
-    private static IllegalArgumentException perInstance(WorldShadelet shadelet) {
-        return new IllegalArgumentException("'" + shadelet.name() + "' has per-instance fields, but a sky, a "
-                + "light or a composite is the world's, not an object's");
     }
 
     /** The shadelets, each in its role, in the order given; names unique across all of them. */
@@ -204,6 +201,9 @@ public final class WorldComposition {
         entries(entries, materials, WorldManifest.Role.MATERIAL);
         entries(entries, skies, WorldManifest.Role.SKY);
         entries(entries, lights, WorldManifest.Role.LIGHT);
+        entries(entries, shadows, WorldManifest.Role.SHADOW);
+        entries(entries, opennesses, WorldManifest.Role.OPENNESS);
+        entries(entries, mirrors, WorldManifest.Role.MIRROR);
         for (int k = 0; k < composites.size(); k++) {
             WorldShadelet.Composite c = composites.get(k);
             entries.add(new WorldManifest.Entry(c.name(), c.where() == WorldShadelet.Where.AIR ? WorldManifest.Role.AIR
@@ -234,20 +234,23 @@ public final class WorldComposition {
      *                   the linear light an object's surface sends along {@code view}, the unit direction to the eye.
      *                   {@code eps} is how wide a pixel is there, which relief is as fine as
      *                   The sample may be {@code distanceAt}'s or {@code fieldAt}'s there. Where the shell is as near the
-     *                   surface as what it cuts, or nearer, the look's {@link WorldLook#cut} materials are used. What a smooth surface
-     *                  mirrors is marched to from here, as the environment's {@link Mirrors} say, and so is what
-     *                   keeps its lights and its sky away, as its {@link Shadows} and {@link Openness} do
+     *                   surface as what it cuts, or nearer, the look's {@link WorldLook#cut} materials are used. What it
+     *                   asks of the world the environment's answers say. After {@code eps} it takes a {@code vec4} for each
+     *                   {@link Question} whose answer is given, in the enum's order
      * @param skyAt      {@code vec3 skyAt(int environment, vec3 direction, float roughness)}: the linear light of the sky along
      *                   a unit direction, as a mirror of that roughness finds it; 0 is the sky itself. Black without one
      * @param air        {@code vec3 airOver(vec3 colour, vec3 direction, float distance, int environment)}: the light that is
      *                   left of a colour once it has come along a ray to the eye
      * @param display    {@code vec3 displayed(vec3 colour, vec3 direction, float distance, int environment)}: what is shown of
      *                   the light that reached the eye, linear
+     * @param asked      a function for each {@link Question}, for a pass that answers it ahead: {@code vec4} of what {@code shade}
+     *                   takes up to {@code eps}. It is not in {@code all}, and calls nothing that is not. A mirror's asks for
+     *                   itself how open its point is
      * @param all        every function to add to a module, helpers first
      */
     public record Functions(Function distanceAt, Function fieldAt, Function shellAt, Function normalAt,
                             Function fieldNormalAt, Function shade, Function skyAt, Function air, Function display,
-                            List<Function> all) {
+                            Map<Question, Function> asked, List<Function> all) {
     }
 
     /** The functions reading {@link #TABLES}. */
@@ -257,6 +260,11 @@ public final class WorldComposition {
 
     /** The functions reading {@code tables}: a kernel's own buffer, whose set is 0. */
     public Functions functions(Buffer tables) {
+        return functions(tables, Set.of());
+    }
+
+    /** Those whose {@code shade} is handed the answers to {@code given}. What is seen in a mirror asks in line all the same. */
+    public Functions functions(Buffer tables, Set<Question> given) {
         Function fieldAt = fieldAt(tables);
         Function shellAt = shellAt(tables);
         Function distanceAt = distanceAt(fieldAt, shellAt);
@@ -269,20 +277,44 @@ public final class WorldComposition {
         Function surfaceAt = surfaceAt(tables, shellAt, leaningAt);
         Function table = tableAt(tables);
         Function beyondAt = beyondAt(tables);
-        Unit mirror = Lang.load(WorldComposition.class, "mirror.svl", table, shellAt, beyondAt, distanceAt);
-        Unit shadow = Lang.load(WorldComposition.class, "shadow.svl", table, shellAt, distanceAt, skyAt);
-        Function lightOn = lightOn(tables, shadow);
-        Function aroundAt = aroundAt(shadow, skyOver);
-        Function mirroredAt = mirroredAt(mirror, shadow, normalAt, surfaceAt, aroundAt, lightOn, skyAt);
-        Function shade = shade(mirror, surfaceAt, aroundAt, lightOn, mirroredAt);
+        Unit asked = Lang.load(WorldComposition.class, "asked.svl", table, shellAt);
+        List<Function> known = List.of(table, shellAt, beyondAt, distanceAt, skyAt, asked.function("ballAround"));
+        Space space = new Space(known);
+        Function shadowAt = shadowAt(tables, space, false);
+        Function leftAt = leftAt(tables, space, false);
+        Function shownAt = shownAt(tables, space);
+        // What is in a mirror asks by functions of its own, so that an answer may be less there.
+        Function shadowInMirror = shadowAt(tables, space, true);
+        Function leftInMirror = leftAt(tables, space, true);
+        Function lightInMirror = lightOn("lightInMirror", tables, asked, shadowInMirror, false);
+        Function litAt = litAt(asked, normalAt, surfaceAt, leftInMirror, shownAt, lightInMirror, skyAt, skyOver);
+        List<Function> more = new ArrayList<>(known);
+        more.add(litAt);
+        Space inMirrors = new Space(space, more);
+        Function foundAt = foundAt(tables, asked, inMirrors, skyAt);
+        Function lightOn = lightOn("lightOn", tables, asked, shadowAt, given.contains(Question.SHADOW));
+        Function shade = shade(given, asked, surfaceAt, leftAt, shownAt, foundAt, lightOn, skyOver);
         Function air = composite(tables, "airOver", WorldShadelet.Where.AIR);
         Function display = composite(tables, "displayed", WorldShadelet.Where.DISPLAY);
         Set<Function> list = new LinkedHashSet<>(helpers);
-        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, skyAt, skyOver));
-        list.addAll(mirror.functions());
-        list.addAll(shadow.functions());
-        list.addAll(List.of(surfaceAt, aroundAt, lightOn, mirroredAt, shade, air, display));
-        return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, skyAt, air, display,
+        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, skyAt, skyOver, table, beyondAt));
+        list.addAll(asked.functions());
+        list.addAll(space.functions());
+        list.addAll(List.of(shadowAt, leftAt, shownAt, surfaceAt, shadowInMirror, leftInMirror, lightInMirror, litAt));
+        list.addAll(inMirrors.functions());
+        list.addAll(List.of(foundAt, lightOn, shade, air, display));
+        Map<String, Function> names = new LinkedHashMap<>();
+        for (Function f : list) {
+            if (names.putIfAbsent(f.name(), f) != null) {
+                throw new IllegalArgumentException("two functions of this world are named '" + f.name()
+                        + "': a file an answer calls into shares its names with the engine's and with every other's");
+            }
+        }
+        Map<Question, Function> asking = Map.of(
+                Question.SHADOW, shadowsOf(tables, asked, surfaceAt, shadowAt),
+                Question.SKY, skyLeft(asked, leftAt),
+                Question.MIRROR, mirrorOf(asked, surfaceAt, leftAt, foundAt));
+        return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, skyAt, air, display, asking,
                 List.copyOf(list));
     }
 
@@ -545,46 +577,109 @@ public final class WorldComposition {
                 new Region(body));
     }
 
+    // --- what a surface asks ---
+
+    /** Whoever the environment names in one role, asked: {@code none} where nobody is, and where the composition has not got them. */
+    private static <S extends WorldShadelet> Function answer(String name, Buffer tables, List<S> role, Expr who, Expr none,
+                                                             List<Type> parameters, BiFunction<S, StyleView, Expr> asked,
+                                                             Statement... first) {
+        LocalVar id = new LocalVar("id", I32);
+        LocalVar found = new LocalVar("found", none.type());
+        Map<Integer, Region> branches = new TreeMap<>();
+        for (int k = 0; k < role.size(); k++) {
+            branches.put(k, Region.of(new Statement.Assign(found,
+                    asked.apply(role.get(k), worldView(role.get(k).style(), tables, who)))));
+        }
+        List<Statement> body = new ArrayList<>(List.of(first));
+        body.add(new Statement.DeclareVar(id, index(tables, who)));
+        body.add(new Statement.DeclareVar(found, none));
+        body.addAll(dispatch(new Expr.Read(id), branches));
+        body.add(new Statement.Return(new Expr.Read(found)));
+        return new Function(name, new Type.FunctionType(none.type(), parameters), new Region(body));
+    }
+
+    /** Whoever asks, as an answer's first five parameters: environment, but, p, smooth, eps. */
+    private static WorldShadelet.Asker asker(boolean mirrored) {
+        Expr environment = new Expr.Param(0, I32);
+        return new WorldShadelet.Asker(environment, add(environment, i(SEEN_AT)), new Expr.Param(1, I32),
+                new Expr.Param(2, V3), new Expr.Param(3, V3), new Expr.Param(4, F32), mirrored);
+    }
+
     /**
-     * {@code Around aroundAt(Surface s, vec3 p, int environment, int but, float eps, int most)}: what gets to a surface of the
-     * sky, by {@code most} looks at it or fewer.
-     * {@code but} is the object whose own shell it is on, or -1.
+     * {@code float shadowAt(int environment, int but, vec3 p, vec3 smooth, float eps, vec3 toward, float far, float size)}: how much of a
+     * lamp gets there.
      */
-    private static Function aroundAt(Unit shadow, Function skyOver) {
-        Expr whole = new Expr.Param(0, Lighting.SURFACE);
-        Expr environment = new Expr.Param(2, I32);
-        return new Function("aroundAt", new Type.FunctionType(shadow.program().struct("Around"),
-                List.of(Lighting.SURFACE, V3, I32, I32, F32, I32)), Region.of(new Statement.Return(
-                new Expr.Call(shadow.function("around"), List.of(environment, add(environment, i(OPENNESS)), new Expr.Param(5, I32),
-                        add(environment, i(SEEN_AT)), new Expr.Param(3, I32), new Expr.Param(1, V3),
-                        Lighting.part(whole, "smooth"),
-                        new Expr.Call(skyOver, List.of(environment, Lighting.part(whole, "normal"))),
-                        Lighting.part(whole, "albedo"), new Expr.Param(4, F32))))));
+    private Function shadowAt(Buffer tables, Space space, boolean mirrored) {
+        var to = new WorldShadelet.Cast(new Expr.Param(5, V3), new Expr.Param(6, F32), new Expr.Param(7, F32));
+        return answer(mirrored ? "shadowInMirror" : "shadowAt", tables, shadows,
+                add(new Expr.Param(0, I32), i(mirrored ? MIRRORED_SHADOW : SHADOW)), f(1.0),
+                List.of(I32, I32, V3, V3, F32, V3, F32, F32), (s, style) -> s.reaching(asker(mirrored), to, style, space));
+    }
+
+    /** {@code vec4 leftAt(int environment, int but, vec3 p, vec3 smooth, float eps)}: what is left of the sky there. */
+    private Function leftAt(Buffer tables, Space space, boolean mirrored) {
+        return answer(mirrored ? "leftInMirror" : "leftAt", tables, opennesses,
+                add(new Expr.Param(0, I32), i(mirrored ? MIRRORED_OPENNESS : OPENNESS)), v4(1, 1, 1, 1),
+                List.of(I32, I32, V3, V3, F32), (o, style) -> o.left(asker(mirrored), style, space));
+    }
+
+    /**
+     * {@code vec3 shownAt(int who, vec4 left, vec3 whole, vec3 albedo)}: what a matt surface shows of what is
+     * left. {@code who} is where the tables name the answer.
+     */
+    private Function shownAt(Buffer tables, Space space) {
+        Expr left = new Expr.Param(1, V4);
+        Expr whole = new Expr.Param(2, V3);
+        return answer("shownAt", tables, opennesses, new Expr.Param(0, I32), mul(whole, xyz(left)), List.of(I32, V4, V3, V3),
+                (o, style) -> o.shown(left, whole, new Expr.Param(3, V3), style, space));
+    }
+
+    /**
+     * {@code vec3 foundAt(int environment, int but, vec3 p, vec3 smooth, float eps, vec3 along, float roughness, float open)}: what a
+     * mirror at {@code p} finds.
+     */
+    private Function foundAt(Buffer tables, Unit asked, Space space, Function skyAt) {
+        Expr environment = new Expr.Param(0, I32);
+        Expr along = new Expr.Param(5, V3);
+        Expr roughness = new Expr.Param(6, F32);
+        Expr open = new Expr.Param(7, F32);
+        // It is wanted by nobody and by whoever answers, and is worked out once.
+        LocalVar over = new LocalVar("over", V3);
+        Expr sky = new Expr.Read(over);
+        var look = new WorldShadelet.Look(along, roughness, sky, open);
+        return answer("foundAt", tables, mirrors, add(environment, i(MIRROR)),
+                new Expr.Call(asked.function("veiled"), List.of(sky, open)), List.of(I32, I32, V3, V3, F32, V3, F32, F32),
+                (m, style) -> m.found(asker(false), look, style, space),
+                new Statement.DeclareVar(over, new Expr.Call(skyAt, List.of(environment, along, roughness))));
+    }
+
+    /** What a matt surface shows of the sky, {@code left} of it being there. */
+    private static Expr matt(Function shownAt, Function skyOver, Expr environment, int openness, Expr left, Expr surface) {
+        return new Expr.Call(shownAt, List.of(add(environment, i(openness)), left,
+                new Expr.Call(skyOver, List.of(environment, Lighting.part(surface, "normal"))), Lighting.part(surface, "albedo")));
     }
 
     /**
      * {@code vec3 lightOn(Surface s, vec3 p, int environment, vec3 matt, vec3 mirror, vec3 glaze, int but, float eps)}: what a
      * surface sends to the eye of all the light there is, given what it finds of the sky, what its own mirror finds and what its
-     * coat does.
+     * coat does. {@code given}, one more parameter has the first four
+     * lights' ({@link Question#SHADOW}).
      */
-    private Function lightOn(Buffer tables, Unit shadow) {
+    private Function lightOn(String name, Buffer tables, Unit asked, Function shadowAt, boolean given) {
         Expr whole = new Expr.Param(0, Lighting.SURFACE);
         Expr environment = new Expr.Param(2, I32);
         LocalVar lit = new LocalVar("lit", V3);
         List<Statement> body = new ArrayList<>();
         body.add(new Statement.DeclareVar(lit, add(Lighting.part(whole, "glow"), Lighting.call("litAround", whole,
                 new Expr.Param(3, V3), new Expr.Param(4, V3), new Expr.Param(5, V3)))));
-        ShadingPoint point = new ShadingPoint(new Expr.Param(1, V3), Lighting.part(whole, "normal"),
-                Lighting.part(whole, "view"), Lighting.part(whole, "albedo"), Lighting.part(whole, "roughness"),
-                Lighting.part(whole, "metallic"), ShadingPoint.NO_PAYLOAD);
-        var litPoint = new WorldShadelet.LitPoint(point, whole);
+        var litPoint = litPoint(whole);
         walk(body, "light", tables, add(environment, i(LIGHTS)), add(environment, i(LIGHTS + 1)), 2, false, entry -> {
             Map<Integer, Region> branches = new TreeMap<>();
             for (int k = 0; k < lights.size(); k++) {
                 WorldShadelet.Light light = lights.get(k);
                 List<Statement> code = new ArrayList<>();
-                Bindings bindings = (name, value) -> {
-                    LocalVar bound = new LocalVar(name, value.type());
+                Bindings bindings = (binding, value) -> {
+                    LocalVar bound = new LocalVar(binding, value.type());
                     code.add(new Statement.DeclareVar(bound, value));
                     return new Expr.Read(bound);
                 };
@@ -598,81 +693,78 @@ public final class WorldComposition {
                 }
                 LocalVar reaching = new LocalVar("reaching", F32);
                 code.add(new Statement.Assign(lit, add(new Expr.Read(lit), scale(radiance, new Expr.Read(reaching)))));
-                branches.put(k, Region.of(
-                        new Statement.DeclareVar(reaching, new Expr.Call(shadow.function("reaching"), List.of(
-                                add(environment, i(SHADOWS)), add(environment, i(SEEN_AT)), new Expr.Param(6, I32),
-                                new Expr.Param(1, V3), Lighting.part(whole, "smooth"), cast.toward(), cast.distance(),
-                                cast.size(), new Expr.Param(7, F32)))),
-                        new Statement.If(lt(f(0.0), new Expr.Read(reaching)), new Region(code), Region.of())));
+                Expr ask = new Expr.Call(shadowAt, List.of(environment, new Expr.Param(6, I32),
+                        new Expr.Param(1, V3), Lighting.part(whole, "smooth"), new Expr.Param(7, F32), cast.toward(),
+                        cast.distance(), cast.size()));
+                List<Statement> branch = new ArrayList<>();
+                if (given) {
+                    Expr nth = nthLight(environment, entry);
+                    branch.add(new Statement.DeclareVar(reaching, f(1.0)));
+                    branch.add(new Statement.If(lt(nth, i(GIVEN_LIGHTS)),
+                            Region.of(new Statement.Assign(reaching, new Expr.Call(asked.function("nth"),
+                                    List.of(new Expr.Param(8, V4), nth)))),
+                            Region.of(new Statement.Assign(reaching, ask))));
+                } else {
+                    branch.add(new Statement.DeclareVar(reaching, ask));
+                }
+                branch.add(new Statement.If(lt(f(0.0), new Expr.Read(reaching)), new Region(code), Region.of()));
+                branches.put(k, new Region(branch));
             }
             return branches;
         });
         body.add(new Statement.Return(new Expr.Read(lit)));
-        return new Function("lightOn", new Type.FunctionType(V3, List.of(Lighting.SURFACE, V3, I32, V3, V3, V3, I32, F32)),
-                new Region(body));
+        List<Type> parameters = new ArrayList<>(List.of(Lighting.SURFACE, V3, I32, V3, V3, V3, I32, F32));
+        if (given) {
+            parameters.add(V4);
+        }
+        return new Function(name, new Type.FunctionType(V3, parameters), new Region(body));
+    }
+
+    /** Where a light is asked: the surface that is a function's first parameter, at the point that is its second. */
+    private static WorldShadelet.LitPoint litPoint(Expr surface) {
+        return new WorldShadelet.LitPoint(new ShadingPoint(new Expr.Param(1, V3), Lighting.part(surface, "normal"),
+                Lighting.part(surface, "view"), Lighting.part(surface, "albedo"), Lighting.part(surface, "roughness"),
+                Lighting.part(surface, "metallic"), ShadingPoint.NO_PAYLOAD), surface);
+    }
+
+    /** Which of an environment's lights an entry is. */
+    private static Expr nthLight(Expr environment, Expr entry) {
+        return div(sub(entry, add(environment, i(LIGHTS + 1))), i(2));
     }
 
     /**
-     * {@code vec3 mirroredAt(int environment, vec3 p, vec3 smooth, vec3 direction, float roughness, float eps, int but, float open)}:
-     * what a mirror at {@code p} finds along {@code direction}. {@code smooth} is the normal of the surface as it lies, which the
-     * ray leaves, and {@code open} how much of the sky is over it, for a mirror too rough for a ray.
-     * What the ray meets mirrors the sky alone: a shader cannot call itself.
+     * {@code vec3 litAt(int object, vec3 p, vec3 view, vec4 sample, int environment, float eps)}: what an object sends along
+     * {@code view} to a mirror. It mirrors the sky alone in its turn, since a shader cannot call itself, and asks the
+     * environment's answers for what is in mirrors.
      */
-    private static Function mirroredAt(Unit code, Unit shadow, Function normalAt, Function surfaceAt, Function aroundAt,
-                                       Function lightOn, Function skyAt) {
-        Expr environment = new Expr.Param(0, I32);
-        Expr smooth = new Expr.Param(2, V3);
-        Expr roughness = new Expr.Param(4, F32);
+    private static Function litAt(Unit asked, Function normalAt, Function surfaceAt, Function leftAt, Function shownAt,
+                                  Function lightOn, Function skyAt, Function skyOver) {
+        Expr object = new Expr.Param(0, I32);
+        Expr p = new Expr.Param(1, V3);
+        Expr environment = new Expr.Param(4, I32);
         Expr eps = new Expr.Param(5, F32);
-        Expr mirrors = add(environment, i(MIRRORS));
-        Type.Struct hit = code.program().struct("Met");
-        LocalVar light = new LocalVar("light", V3);
-        LocalVar along = new LocalVar("along", V3);
-        LocalVar met = new LocalVar("met", hit);
-        LocalVar view = new LocalVar("view", V3);
         LocalVar there = new LocalVar("there", Lighting.SURFACE);
-        LocalVar lit = new LocalVar("lit", V3);
         LocalVar but = new LocalVar("but", I32);
-        LocalVar about = new LocalVar("about", shadow.program().struct("Around"));
-        Expr object = Lighting.part(new Expr.Read(met), "object");
-        Expr at = Lighting.part(new Expr.Read(met), "at");
-        Expr within = Lighting.part(new Expr.Read(met), "within");
+        LocalVar left = new LocalVar("left", V4);
         Expr surface = new Expr.Read(there);
-        Expr open = Lighting.part(new Expr.Read(about), "open");
-        Expr veil = new Expr.Call(shadow.function("veiled"), List.of(new Expr.Read(light), new Expr.Param(7, F32)));
-        Region seen = Region.of(
-                new Statement.DeclareVar(view, Ir.neg(new Expr.Read(along))),
-                new Statement.DeclareVar(there, new Expr.Call(surfaceAt, List.of(object, at,
-                        new Expr.Call(normalAt, List.of(object, at, within)), new Expr.Read(view),
-                        Lighting.part(new Expr.Read(met), "sample"), within))),
-                new Statement.DeclareVar(but, new Expr.Call(code.function("leaving"), List.of(object, at, within))),
-                new Statement.DeclareVar(about, new Expr.Call(aroundAt,
-                        List.of(surface, at, environment, new Expr.Read(but), within, i(1)))),
-                new Statement.DeclareVar(lit, new Expr.Call(lightOn, List.of(surface, at, environment,
-                        Lighting.part(new Expr.Read(about), "matt"),
-                        veiled(shadow, skyAt, environment, surface, "normal", roughnessOf(surface), open),
-                        veiled(shadow, skyAt, environment, surface, "smooth", glazeOf(surface), open),
-                        new Expr.Read(but), within))),
-                new Statement.Assign(light, new Expr.Call(code.function("blurred"),
-                        List.of(new Expr.Read(lit), veil, roughness))));
-        Region look = Region.of(
-                new Statement.DeclareVar(along, new Expr.Call(code.function("outward"), List.of(new Expr.Param(3, V3), smooth))),
-                new Statement.DeclareVar(met, new Expr.Call(code.function("met"), List.of(mirrors, new Expr.Param(6, I32),
-                        add(new Expr.Param(1, V3), scale(smooth, mul(eps, f(3)))), new Expr.Read(along), eps,
-                        new Expr.Call(code.function("widening"), List.of(new Expr.Read(along), smooth, roughness))))),
-                new Statement.If(lt(object, i(0)), Region.of(new Statement.Assign(light, new Expr.Call(
-                        code.function("blurred"), List.of(new Expr.Read(light), veil, roughness)))), seen));
-        return new Function("mirroredAt", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, F32, F32, I32, F32)), Region.of(
-                new Statement.DeclareVar(light, new Expr.Call(skyAt, List.of(environment, new Expr.Param(3, V3), roughness))),
-                new Statement.If(new Expr.Call(code.function("looks"), List.of(mirrors, roughness)), look,
-                        Region.of(new Statement.Assign(light, veil))),
-                new Statement.Return(new Expr.Read(light))));
+        Expr open = w(new Expr.Read(left));
+        return new Function("litAt", new Type.FunctionType(V3, List.of(I32, V3, V3, V4, I32, F32)), Region.of(
+                new Statement.DeclareVar(there, new Expr.Call(surfaceAt, List.of(object, p,
+                        new Expr.Call(normalAt, List.of(object, p, eps)), new Expr.Param(2, V3), new Expr.Param(3, V4), eps))),
+                new Statement.DeclareVar(but, new Expr.Call(asked.function("leaving"), List.of(object, p, eps))),
+                new Statement.DeclareVar(left, new Expr.Call(leftAt, List.of(environment,
+                        new Expr.Read(but), p, Lighting.part(surface, "smooth"), eps))),
+                new Statement.Return(new Expr.Call(lightOn, List.of(surface, p, environment,
+                        matt(shownAt, skyOver, environment, MIRRORED_OPENNESS, new Expr.Read(left), surface),
+                        veiled(asked, skyAt, environment, surface, "normal", roughnessOf(surface), open),
+                        veiled(asked, skyAt, environment, surface, "smooth", glazeOf(surface), open),
+                        new Expr.Read(but), eps)))));
     }
 
     /** What a surface that sends no ray of its own mirrors about one of its normals. */
-    private static Expr veiled(Unit shadow, Function skyAt, Expr environment, Expr surface, String normal, Expr roughness,
+    private static Expr veiled(Unit asked, Function skyAt, Expr environment, Expr surface, String normal, Expr roughness,
                                Expr open) {
-        return new Expr.Call(shadow.function("veiled"), List.of(
+        return new Expr.Call(asked.function("veiled"), List.of(
                 new Expr.Call(skyAt, List.of(environment, mostly(surface, normal, roughness), roughness)), open));
     }
 
@@ -689,38 +781,122 @@ public final class WorldComposition {
         return Lighting.call("mostlyAlong", Lighting.part(surface, normal), Lighting.part(surface, "view"), roughness);
     }
 
-    private static Function shade(Unit code, Function surfaceAt, Function aroundAt, Function lightOn,
-                                  Function mirroredAt) {
-        Expr object = new Expr.Param(0, I32);
-        Expr p = new Expr.Param(1, V3);
-        Expr normal = new Expr.Param(2, V3);
+    /** What {@code shade} takes whatever is given, and every question's own function too. */
+    private static final List<Type> SHADED = List.of(I32, V3, V3, V3, V4, I32, F32);
+
+    /** What an object's materials make of the point those parameters are. */
+    private static Expr made(Function surfaceAt) {
+        return new Expr.Call(surfaceAt, List.of(new Expr.Param(0, I32), new Expr.Param(1, V3), new Expr.Param(2, V3),
+                new Expr.Param(3, V3), new Expr.Param(4, V4), new Expr.Param(6, F32)));
+    }
+
+    private static Expr leavingIt(Unit asked) {
+        return new Expr.Call(asked.function("leaving"), List.of(new Expr.Param(0, I32), new Expr.Param(1, V3), new Expr.Param(6, F32)));
+    }
+
+    /** What is left of the sky at the point those parameters are. */
+    private static Expr leftThere(Function leftAt, Expr but) {
         Expr environment = new Expr.Param(5, I32);
-        Expr eps = new Expr.Param(6, F32);
+        return new Expr.Call(leftAt, List.of(environment, but, new Expr.Param(1, V3),
+                new Expr.Param(2, V3), new Expr.Param(6, F32)));
+    }
+
+    /** What one of the two mirrors of a surface finds there. */
+    private static Expr foundThere(Function foundAt, Expr but, Expr surface, String normal, Expr roughness, Expr open) {
+        return new Expr.Call(foundAt, List.of(new Expr.Param(5, I32), but, new Expr.Param(1, V3), new Expr.Param(2, V3),
+                new Expr.Param(6, F32), mostly(surface, normal, roughness), roughness, open));
+    }
+
+    private static Function shade(Set<Question> given, Unit asked, Function surfaceAt, Function leftAt, Function shownAt,
+                                  Function foundAt, Function lightOn, Function skyOver) {
+        List<Type> parameters = new ArrayList<>(SHADED);
+        Map<Question, Expr> answers = new LinkedHashMap<>();
+        for (Question question : Question.values()) {
+            if (given.contains(question)) {
+                answers.put(question, new Expr.Param(parameters.size(), V4));
+                parameters.add(V4);
+            }
+        }
+        Expr environment = new Expr.Param(5, I32);
         LocalVar made = new LocalVar("made", Lighting.SURFACE);
         LocalVar but = new LocalVar("but", I32);
-        LocalVar about = new LocalVar("about", aroundAt.signature().returnType());
-        Expr open = Lighting.part(new Expr.Read(about), "open");
+        LocalVar left = new LocalVar("left", V4);
         LocalVar mirror = new LocalVar("mirror", V3);
         LocalVar glaze = new LocalVar("glaze", V3);
         Expr surface = new Expr.Read(made);
-        return new Function("shade", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, V4, I32, F32)), Region.of(
-                new Statement.DeclareVar(made, new Expr.Call(surfaceAt, List.of(object, p, normal,
-                        new Expr.Param(3, V3), new Expr.Param(4, V4), eps))),
-                new Statement.DeclareVar(but, new Expr.Call(code.function("leaving"), List.of(object, p, eps))),
-                new Statement.DeclareVar(about, new Expr.Call(aroundAt,
-                        List.of(surface, p, environment, new Expr.Read(but), eps, i(1 << 10)))),
-                new Statement.DeclareVar(mirror, new Expr.Call(mirroredAt, List.of(environment, p, normal,
-                        mostly(surface, "normal", roughnessOf(surface)), roughnessOf(surface), eps,
-                        new Expr.Read(but), open))),
+        Expr open = w(new Expr.Read(left));
+        Expr itself = new Expr.Read(but);
+        List<Expr> lit = new ArrayList<>(List.of(surface, new Expr.Param(1, V3), environment,
+                matt(shownAt, skyOver, environment, OPENNESS, new Expr.Read(left), surface), new Expr.Read(mirror),
+                new Expr.Read(glaze), itself, new Expr.Param(6, F32)));
+        if (answers.containsKey(Question.SHADOW)) {
+            lit.add(answers.get(Question.SHADOW));
+        }
+        return new Function("shade", new Type.FunctionType(V3, parameters), Region.of(
+                new Statement.DeclareVar(made, made(surfaceAt)),
+                new Statement.DeclareVar(but, leavingIt(asked)),
+                new Statement.DeclareVar(left, answers.getOrDefault(Question.SKY, leftThere(leftAt, itself))),
+                new Statement.DeclareVar(mirror, answers.containsKey(Question.MIRROR) ? xyz(answers.get(Question.MIRROR))
+                        : foundThere(foundAt, itself, surface, "normal", roughnessOf(surface), open)),
                 new Statement.DeclareVar(glaze, v3(0, 0, 0)),
                 new Statement.If(lt(f(0.0), x(Lighting.part(surface, "coat"))), Region.of(new Statement.Assign(glaze,
-                        new Expr.Call(mirroredAt, List.of(environment, p, normal,
-                                mostly(surface, "smooth", glazeOf(surface)), glazeOf(surface), eps,
-                                new Expr.Read(but), open)))),
-                        Region.of()),
-                new Statement.Return(new Expr.Call(lightOn, List.of(surface, p, environment,
-                        Lighting.part(new Expr.Read(about), "matt"), new Expr.Read(mirror), new Expr.Read(glaze),
-                        new Expr.Read(but), eps)))));
+                        foundThere(foundAt, itself, surface, "smooth", glazeOf(surface), open))), Region.of()),
+                new Statement.Return(new Expr.Call(lightOn, lit))));
+    }
+
+    // --- each question by itself, for a pass that answers it ahead ---
+
+    /** {@link Question#SHADOW}. */
+    private Function shadowsOf(Buffer tables, Unit asked, Function surfaceAt, Function shadowAt) {
+        Expr environment = new Expr.Param(5, I32);
+        LocalVar made = new LocalVar("made", Lighting.SURFACE);
+        LocalVar but = new LocalVar("but", I32);
+        LocalVar found = new LocalVar("found", V4);
+        List<Statement> body = new ArrayList<>();
+        body.add(new Statement.DeclareVar(made, made(surfaceAt)));
+        body.add(new Statement.DeclareVar(but, leavingIt(asked)));
+        body.add(new Statement.DeclareVar(found, v4(1, 1, 1, 1)));
+        walk(body, "light", tables, add(environment, i(LIGHTS)), add(environment, i(LIGHTS + 1)), 2, false, entry -> {
+            Map<Integer, Region> branches = new TreeMap<>();
+            for (int k = 0; k < lights.size(); k++) {
+                WorldShadelet.Light light = lights.get(k);
+                WorldShadelet.Cast cast = light.cast(litPoint(new Expr.Read(made)), worldView(light.style(), tables, entry));
+                if (cast == null) {
+                    continue;
+                }
+                Expr nth = nthLight(environment, entry);
+                Expr reaching = new Expr.Call(shadowAt, List.of(environment, new Expr.Read(but),
+                        new Expr.Param(1, V3), new Expr.Param(2, V3), new Expr.Param(6, F32), cast.toward(), cast.distance(),
+                        cast.size()));
+                branches.put(k, Region.of(new Statement.If(lt(nth, i(GIVEN_LIGHTS)), Region.of(new Statement.Assign(found,
+                        new Expr.Call(asked.function("withNth"), List.of(new Expr.Read(found), nth, reaching)))), Region.of())));
+            }
+            return branches;
+        });
+        body.add(new Statement.Return(new Expr.Read(found)));
+        return new Function("shadowsOf", new Type.FunctionType(V4, SHADED), new Region(body));
+    }
+
+    /** {@link Question#SKY}. */
+    private static Function skyLeft(Unit asked, Function leftAt) {
+        return new Function("skyLeft", new Type.FunctionType(V4, SHADED),
+                Region.of(new Statement.Return(leftThere(leftAt, leavingIt(asked)))));
+    }
+
+    /** {@link Question#MIRROR}. */
+    private static Function mirrorOf(Unit asked, Function surfaceAt, Function leftAt, Function foundAt) {
+        LocalVar made = new LocalVar("made", Lighting.SURFACE);
+        LocalVar but = new LocalVar("but", I32);
+        LocalVar found = new LocalVar("found", V3);
+        Expr surface = new Expr.Read(made);
+        Expr itself = new Expr.Read(but);
+        Expr there = new Expr.Read(found);
+        return new Function("mirrorOf", new Type.FunctionType(V4, SHADED), Region.of(
+                new Statement.DeclareVar(made, made(surfaceAt)),
+                new Statement.DeclareVar(but, leavingIt(asked)),
+                new Statement.DeclareVar(found, foundThere(foundAt, itself, surface, "normal", roughnessOf(surface),
+                        w(leftThere(leftAt, itself)))),
+                new Statement.Return(v4(x(there), y(there), z(there), f(1.0)))));
     }
 
     /** A question for whatever sky the environment names; black where it names none. Its parameters start with it. */

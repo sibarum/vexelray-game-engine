@@ -1,5 +1,6 @@
 package dev.vexelray.game.shadelets;
 
+import dev.vexelray.canvas.shadelet.Look;
 import dev.vexelray.canvas.Color;
 import org.junit.jupiter.api.Test;
 
@@ -32,7 +33,7 @@ class MirrorTest {
         final int ball;
 
         /** A floor whose top is at 0 and a matt ball over it, the ball whole or in a shell that is drawn instead. */
-        Scene(float roughness, float metallic, CoatStyle coat, Mirrors mirrors, boolean shelled) {
+        Scene(float roughness, float metallic, CoatStyle coat, Look.Use mirror, boolean shelled) {
             WorldTables.Builder world = WorldTables.of(CoreWorld.composition());
             floor = world.add(WorldLook.of(BoxStyleLayout.use("box", new BoxStyle(20, 1, 20)),
                     SolidStyleLayout.use("solid", new SolidStyle(metallic > 0 ? WHITE : new Color(0, 0, 0, 1), roughness,
@@ -41,7 +42,7 @@ class MirrorTest {
                     SolidStyleLayout.use("solid", new SolidStyle(new Color(0.9f, 0.3f, 0.1f, 1), 1, 0, 0)));
             ball = shelled ? world.shelled(clay, Shell.box(1.1f, 1.1f, 1.1f), 0, BALL_Y, 0, RADIUS)
                     : world.add(clay, 0, BALL_Y, 0, RADIUS);
-            tables = world.environment(SCENE.seenBy(mirrors)).build();
+            tables = world.environment(SCENE.mirroring(mirror)).build();
         }
 
         float[][] shade(String name, List<float[]> rows) {
@@ -60,7 +61,7 @@ class MirrorTest {
         }
     }
 
-    private static final Mirrors FAR = new Mirrors(200, 50, 0);
+    private static final Look.Use FAR = MirrorRayStyleLayout.use("mirror-ray", new MirrorRayStyle(200, 50, 0));
     private static final CoatStyle BARE = new CoatStyle(0, 0);
 
     /** Points of the floor under one eye, and the ray each sends up. */
@@ -150,7 +151,7 @@ class MirrorTest {
     /** With nothing said of mirrors, or on a surface too rough, the ball might as well not be there. */
     @Test
     void withoutARayItIsTheSky() {
-        for (Scene scene : List.of(new Scene(0, 1, BARE, Mirrors.NONE, false), new Scene(0.7f, 1, BARE, FAR, false))) {
+        for (Scene scene : List.of(new Scene(0, 1, BARE, null, false), new Scene(0.7f, 1, BARE, FAR, false))) {
             float[][] got = scene.shade("no ray", List.of(scene.row(scene.floor, new float[] {0, 0, 0}, UP, UP, 0),
                     scene.row(scene.floor, new float[] {15, 0, 15}, UP, UP, 0)));
             for (int c = 0; c < 3; c++) {

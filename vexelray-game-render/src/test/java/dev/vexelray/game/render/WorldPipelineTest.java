@@ -37,11 +37,14 @@ import dev.vexelray.game.shadelets.CoatStyle;
 import dev.vexelray.game.shadelets.CoatStyleLayout;
 import dev.vexelray.game.shadelets.FogStyle;
 import dev.vexelray.game.shadelets.FogStyleLayout;
-import dev.vexelray.game.shadelets.Mirrors;
-import dev.vexelray.game.shadelets.Openness;
+import dev.vexelray.game.shadelets.MirrorRayStyle;
+import dev.vexelray.game.shadelets.MirrorRayStyleLayout;
 import dev.vexelray.game.shadelets.ReliefStyle;
 import dev.vexelray.game.shadelets.ReliefStyleLayout;
-import dev.vexelray.game.shadelets.Shadows;
+import dev.vexelray.game.shadelets.ShadowRayStyle;
+import dev.vexelray.game.shadelets.ShadowRayStyleLayout;
+import dev.vexelray.game.shadelets.SkyConesStyle;
+import dev.vexelray.game.shadelets.SkyConesStyleLayout;
 import dev.vexelray.game.shadelets.Shell;
 import dev.vexelray.game.shadelets.SolidStyle;
 import dev.vexelray.game.shadelets.SolidStyleLayout;
@@ -309,11 +312,13 @@ class WorldPipelineTest {
                                 CoatStyleLayout.use("coat", new CoatStyle(1, 0.05f))),
                 Shell.ball(1, 2), -0.6f, -0.9f, -0.9f, 0.6f);
         Look.Use tone = ToneStyleLayout.use("tone", new ToneStyle(1.2f));
+        Look.Use shadow = ShadowRayStyleLayout.use("shadow-ray", new ShadowRayStyle(64, 20, 0.5f));
         world.environment(new Environment(
                 SkyStyleLayout.use("sky", new SkyStyle(Color.rgb(0.1f, 0.2f, 0.7f), Color.rgb(0.5f, 0.7f, 1), Color.rgb(0.2f, 0.1f, 0.1f))),
                 List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.WHITE, 3, 0.01f))),
                 foggy ? List.of(FogStyleLayout.use("fog", new FogStyle(Color.rgb(0.5f, 0.7f, 1), 0.1f)), tone) : List.of(tone))
-                .seenBy(new Mirrors(64, 20, 0.5f)).shaded(new Shadows(64, 20, 0.5f), new Openness(4, 4, 0.6f)));
+                .shaded(shadow, SkyConesStyleLayout.use("sky-cones", new SkyConesStyle(4, 4, 0.6f)))
+                .mirroring(MirrorRayStyleLayout.use("mirror-ray", new MirrorRayStyle(64, 20, 0.5f))));
         return world.build();
     }
 

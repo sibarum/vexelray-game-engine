@@ -74,7 +74,7 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       nothing checks it. A source that said how far it reaches would let the table work it out.
 - [ ] **`Light.of(Shading)` with a style.** vexelray-shader's lights have their numbers in their code, so each is a
       composition of its own.
-- [ ] **What a mirror shows is not in the air** (game-shadelets, `mirroredAt`). A composite says now that it is of the
+- [ ] **What a mirror shows is not in the air** (game-shadelets, `litAt`). A composite says now that it is of the
       air, so `airOver` could be put on what a reflected ray met; nothing does. In a thin fog it does not show.
 - [ ] **A mirror in a mirror shows the sky**, since a shader cannot call itself. A second bounce would be a loop.
 - [ ] **A rough mirror's ray has a hard edge** (game-shadelets, `mirror.svl`). It widens with roughness, so what it meets is
@@ -82,10 +82,13 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **The code of reflections costs where nothing is reflected**: the demo's march went from 3 to about 4.2 ms at 1920 x 1080
       with no mirror among what it marches. A world whose marched things are all matt could have its march built without.
       One loop for a surface's two rays, in place of two calls, was tried and took twice as long.
-- [ ] **How open a point is, is a guess** (game-shadelets, `shadow.svl`). Six cones by the nearest thing in each: beside a wall as high
+- [ ] **How open a point is, is a guess** (game-shadelets, `openness.svl`). Six cones by the nearest thing in each: beside a wall as high
       as it is far a surface finds 0.71 of the sky and not 0.85, under a small ball 0.75 and not 0.94. On a wide flat floor in the shade
-      the cones' edges show as faint folds. What bounces about is a number (`Openness.rest`), and the sun's own light does not
+      the cones' edges show as faint folds. What bounces about is a number (`SkyConesStyle.rest`), and the sun's own light does not
       bounce at all: a sunlit wall lights nothing.
+- [ ] **Answers chosen by the world cost 2 to 6 percent** (game-shadelets, `WorldComposition.answer`): the demo's frames are 0.6 to 1.5 ms
+      longer than when shadow, sky and mirror were called by name. It is gone where the sky's cones are not asked for. Neither the
+      sky worked out once a mirror nor one cone fixed in the code of what is in mirrors made a difference that could be measured.
 - [ ] **A shadow begins at the lamp's middle** (game-shadelets, `reaching`): it is whole where that is hidden and fades outward, so a
       soft one is half its edge too large. A distance trusted below 0 would let it be right.
 - [ ] **A light with a place throws shadows, but there is none** (game-shadelets). `WorldShadelet.Cast` has a distance for a lamp or a
@@ -141,6 +144,8 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **A game's own pass has no help reading the world** (game-render). The tables, the ray of a pixel and the frame's numbers
       (`WorldShared`, `WorldCode`) are the engine's own passes' alone. Step 4 of docs/pipeline.md writes passes as a game would, and
       will say what to open.
+- [ ] **A build compiles a shader that is not valid** (supirvast, vexelray). `Ir.min` of two whole numbers is written as the float
+      one, and nothing says so but spirv-val, which the tests run and `CompileShadersMojo` does not. This driver drew it all the same.
 - [ ] **Nothing has checked the passes' synchronisation but the picture** (game-render, vexelray). Vulkan's validation layer is not
       installed here.
 - [ ] **An idle game still turns the window's loop** (game-demo). With nobody moving no frame is drawn, but `ottermate frames`

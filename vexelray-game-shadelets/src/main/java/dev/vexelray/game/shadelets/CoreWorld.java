@@ -28,6 +28,7 @@ import static dev.vexelray.ir.Ir.scale;
 import static dev.vexelray.ir.Ir.sqrt;
 import static dev.vexelray.ir.Ir.sub;
 import static dev.vexelray.ir.Ir.v2;
+import static dev.vexelray.ir.Ir.toInt;
 import static dev.vexelray.ir.Ir.v3;
 import static dev.vexelray.ir.Ir.v4;
 import static dev.vexelray.ir.Ir.w;
@@ -37,7 +38,7 @@ import static dev.vexelray.ir.Ir.xz;
 import static dev.vexelray.ir.Ir.y;
 import static dev.vexelray.ir.Ir.z;
 
-/** The shadelets every world starts from: two solids, what can be done to a shape, materials, a sky, light and air. */
+/** The shadelets every world starts from: two solids, what can be done to a shape, materials, a sky, light, what keeps it off, and air. */
 public final class CoreWorld {
 
     private CoreWorld() {
@@ -232,6 +233,73 @@ public final class CoreWorld {
     public static final WorldShadelet.Light AMBIENT = light("ambient", AmbientStyleLayout.LAYOUT, (at, style) ->
             at.litEvenly(xyz(style.vector("colour"))));
 
+    // --- what a surface asks ---
+
+    /** {@link ShadowRayStyle}: a marched ray, softer the wider the light and the farther what is in its way. */
+    public static final WorldShadelet.Shadow SHADOW_RAY = new WorldShadelet.Shadow() {
+        @Override
+        public String name() {
+            return "shadow-ray";
+        }
+
+        @Override
+        public StyleLayout style() {
+            return ShadowRayStyleLayout.LAYOUT;
+        }
+
+        @Override
+        public Expr reaching(WorldShadelet.Asker at, WorldShadelet.Cast to, StyleView style, Space space) {
+            return space.call(CoreWorld.class, "shadow.svl", "reaching", toInt(style.scalar("steps")), style.scalar("reach"),
+                    style.scalar("trust"), at.seen(), at.but(), at.position(), at.smooth(), to.toward(), to.distance(), to.size(),
+                    at.eps());
+        }
+    };
+
+    /** {@link SkyConesStyle}: a few cones, each finding the sky it points at. */
+    public static final WorldShadelet.Openness SKY_CONES = new WorldShadelet.Openness() {
+        @Override
+        public String name() {
+            return "sky-cones";
+        }
+
+        @Override
+        public StyleLayout style() {
+            return SkyConesStyleLayout.LAYOUT;
+        }
+
+        @Override
+        public Expr left(WorldShadelet.Asker at, StyleView style, Space space) {
+            Expr cones = style.scalar("cones");
+            return space.call(CoreWorld.class, "openness.svl", "left", toInt(at.mirrored() ? min(cones, f(1.0)) : cones), style.scalar("reach"),
+                    at.environment(), at.seen(), at.but(), at.position(), at.smooth(), at.eps());
+        }
+
+        @Override
+        public Expr shown(Expr left, Expr whole, Expr albedo, StyleView style, Space space) {
+            return space.call(CoreWorld.class, "openness.svl", "bounced", left, whole, albedo, style.scalar("rest"));
+        }
+    };
+
+    /** {@link MirrorRayStyle}: a marched ray, and what it meets, lit. */
+    public static final WorldShadelet.Mirror MIRROR_RAY = new WorldShadelet.Mirror() {
+        @Override
+        public String name() {
+            return "mirror-ray";
+        }
+
+        @Override
+        public StyleLayout style() {
+            return MirrorRayStyleLayout.LAYOUT;
+        }
+
+        @Override
+        public Expr found(WorldShadelet.Asker at, WorldShadelet.Look look, StyleView style, Space space) {
+            return space.call(CoreWorld.class, "mirror.svl", "found", toInt(style.scalar("steps")), style.scalar("reach"),
+                    style.scalar("trust"), at.environment(), at.seen(), at.but(), at.position(), at.smooth(), at.eps(),
+                    look.along(), look.roughness(), look.sky(), look.open());
+        }
+    };
+
     // --- composites ---
 
     /** {@link FogStyle}. */
@@ -280,7 +348,7 @@ public final class CoreWorld {
     /** All of them. */
     public static final List<WorldShadelet> ALL =
             List.of(SPHERE, BOX, FULL, MOVE, FOLD, TWIST, ROUND, SOLID, FINISH, COAT, FILM, RELIEF, SKY,
-                    SUN, AMBIENT, FOG, TONE);
+                    SUN, AMBIENT, SHADOW_RAY, SKY_CONES, MIRROR_RAY, FOG, TONE);
 
     /** A composition of {@link #ALL}, for a game to add its own to. */
     public static WorldComposition composition() {

@@ -1,0 +1,37 @@
+// What every answer to a surface's questions may ask of the world, and what the engine makes of an answer.
+
+extern fn table(at: i32) -> f32;                          // the world's tables
+extern fn shellAt(object: i32, p: vec3) -> f32;
+
+/* The ball around an object's shell: its middle, and how far it reaches. One without a shell reaches everywhere: 1e30. */
+fn ballAround(object: i32) -> vec4 {
+    let shell = i32(table(object + 5));
+    let size = if shell < 0 { 1e30 } else { table(shell + 1) * table(object + 4) };
+    return vec4(table(object + 1), table(object + 2), table(object + 3), size);
+}
+
+/* The object itself, where a point is on its shell; -1 where it is carved there, or has none. */
+fn leaving(object: i32, p: vec3, eps: f32) -> i32 {
+    return if shellAt(object, p) > -2 * eps { object } else { -1 };
+}
+
+/* What a mirror that sends no ray finds: the sky, where there is any over it. */
+fn veiled(sky: vec3, open: f32) -> vec3 {
+    return sky * open;
+}
+
+/* One of an answer's four numbers. */
+fn nth(v: vec4, k: i32) -> f32 {
+    if k == 0 { return v.x; }
+    if k == 1 { return v.y; }
+    if k == 2 { return v.z; }
+    return v.w;
+}
+
+/* `v` with one of its four changed. */
+fn withNth(v: vec4, k: i32, to: f32) -> vec4 {
+    if k == 0 { return vec4(to, v.y, v.z, v.w); }
+    if k == 1 { return vec4(v.x, to, v.z, v.w); }
+    if k == 2 { return vec4(v.x, v.y, to, v.w); }
+    return vec4(v.x, v.y, v.z, to);
+}

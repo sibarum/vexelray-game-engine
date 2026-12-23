@@ -4,6 +4,8 @@ extern fn table(at: i32) -> f32;                          // the world's tables
 extern fn shellAt(object: i32, p: vec3) -> f32;
 extern fn beyondAt(object: i32, p: vec3) -> f32;          // how far off its shell is at least, by the ball around it
 extern fn distanceAt(object: i32, p: vec3) -> vec4;
+// What an object met there sends along `view`, lit by the answers the world has for what is in mirrors.
+extern fn litAt(object: i32, p: vec3, view: vec3, sample: vec4, environment: i32, eps: f32) -> vec3;
 
 const ROUGHEST = 0.6;         // past it, what a mirror shows is too blurred to tell from the sky
 
@@ -15,19 +17,9 @@ struct Met {
     sample: vec4,             // the object's, there
 }
 
-/* Whether a mirror this rough is worth a ray: nearly everything is too rough. */
-fn looks(mirrors: i32, roughness: f32) -> bool {
-    return table(mirrors) > 0 && roughness < ROUGHEST;
-}
-
 /* What a mirror shows of what its ray met, less of it the nearer it is to not looking. */
 fn blurred(seen: vec3, sky: vec3, roughness: f32) -> vec3 {
     return mix(seen, sky, smoothstep(ROUGHEST - 0.2, ROUGHEST, roughness));
-}
-
-/* The object itself, where a point is on its shell; -1 where it is carved there, or has none. */
-fn leaving(object: i32, p: vec3, eps: f32) -> i32 {
-    return if shellAt(object, p) > -2 * eps { object } else { -1 };
 }
 
 /* A ray that would go into the surface it leaves, as one from a leaning normal may, goes along it instead. */
@@ -44,16 +36,13 @@ fn widening(along: vec3, smooth: vec3, roughness: f32) -> f32 {
 }
 
 /*
- * The first thing along a ray, by the environment's mirrors: [steps, reach, trust, where the list is, how many are in it].
+ * The first thing along a ray, of those in the list `seen` says.
  * `but` is left out: a thing the ray left by a face of its own shell, which is convex, so the ray never meets it again.
  */
-fn met(mirrors: i32, but: i32, start: vec3, along: vec3, width: f32, widens: f32) -> Met {
+fn met(steps: i32, reach: f32, trust: f32, seen: i32, but: i32, start: vec3, along: vec3, width: f32, widens: f32) -> Met {
     let nothing = Met(object: -1, at: start, within: width, sample: vec4(0));
-    let steps = i32(table(mirrors));
-    let reach = table(mirrors + 1);
-    let trust = table(mirrors + 2);
-    let list = i32(table(mirrors + 3));
-    let count = i32(table(mirrors + 4));
+    let list = i32(table(seen));
+    let count = i32(table(seen + 1));
     var t = 0.0;
     var last = nothing;
     for step in 0..steps {
@@ -92,4 +81,18 @@ fn met(mirrors: i32, but: i32, start: vec3, along: vec3, width: f32, widens: f32
     // Out of steps beside a surface it has all but reached, or in the open.
     if last.sample.x > 8 * last.within { return nothing; }
     return last;
+}
+
+/*
+ * What a mirror finds along `direction`, `sky` being what it finds of that. `smooth` is the normal of the surface as it lies, which
+ * the ray leaves, and `open` how much of the sky is over it, for a mirror too rough for a ray: nearly everything is.
+ */
+fn found(steps: i32, reach: f32, trust: f32, environment: i32, seen: i32, but: i32, p: vec3, smooth: vec3, eps: f32, direction: vec3,
+         roughness: f32, sky: vec3, open: f32) -> vec3 {
+    let veil = sky * open;
+    if roughness >= ROUGHEST { return veil; }
+    let along = outward(direction, smooth);
+    let there = met(steps, reach, trust, seen, but, p + smooth * (3 * eps), along, eps, widening(along, smooth, roughness));
+    if there.object < 0 { return blurred(sky, veil, roughness); }
+    return blurred(litAt(there.object, there.at, -along, there.sample, environment, there.within), veil, roughness);
 }

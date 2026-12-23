@@ -6,6 +6,7 @@ import dev.supirvast.vastir.core.LocalVar;
 import dev.supirvast.vastir.core.Region;
 import dev.vexelray.canvas.shadelet.StyleLayout;
 import dev.vexelray.canvas.shadelet.StyleView;
+import dev.vexelray.ir.Ir;
 import dev.vexelray.shader.Bindings;
 import dev.vexelray.shader.Shading;
 import dev.vexelray.shader.ShadingPoint;
@@ -134,6 +135,61 @@ public sealed interface WorldShadelet {
 
         /** What a white matt surface shows of it, whose unit normal is {@code normal}: its average by the cosine. */
         Expr over(Expr normal, StyleView style);
+    }
+
+    /**
+     * Answers how much of a light gets to a surface. A world names one ({@link Environment#shaded}); with none, all of it does.
+     */
+    non-sealed interface Shadow extends WorldShadelet {
+        /** 0, none of it, to 1. {@code to} is where the light is from {@code at}, as the light says ({@link Light#cast}). */
+        Expr reaching(Asker at, Cast to, StyleView style, Space space);
+    }
+
+    /** Answers how much of the sky over a surface is there for it. With none in a world, all of it is. */
+    non-sealed interface Openness extends WorldShadelet {
+        /** What is left, 0 to 1: a {@code vec4} of the red, the green and the blue of it, and then of it all. */
+        Expr left(Asker at, StyleView style, Space space);
+
+        /**
+         * What a matt surface of colour {@code albedo} shows of it ({@code vec3}): {@code whole}, which is all of the sky over it, as
+         * far as it is {@code left}. An answer may add what the things in the way send on themselves.
+         */
+        default Expr shown(Expr left, Expr whole, Expr albedo, StyleView style, Space space) {
+            return Ir.mul(whole, Ir.xyz(left));
+        }
+    }
+
+    /** Answers what a mirror finds. With none in a world, the sky, as much as there is over it. */
+    non-sealed interface Mirror extends WorldShadelet {
+        /** The linear light that comes to {@code at} from along {@code look} ({@code vec3}). */
+        Expr found(Asker at, Look look, StyleView style, Space space);
+    }
+
+    /**
+     * The surface a question is asked from, all as shader expressions.
+     *
+     * @param environment the world's (an int)
+     * @param seen        where the tables have the list of what there is to see (an int): where it starts, and how many are in it
+     * @param but         the object whose own convex shell the point is on, so that nothing that leaves it meets it again (an int),
+     *                    or -1
+     * @param position    the point in the world ({@code vec3})
+     * @param smooth      the unit normal of the surface as it lies, whatever its relief ({@code vec3})
+     * @param eps         how wide a pixel is there
+     * @param mirrored    whether it is a surface seen in a mirror. This is known as the code is made, so what an answer does not
+     *                    do there is not in the shader, where a number in the tables only skips it
+     */
+    record Asker(Expr environment, Expr seen, Expr but, Expr position, Expr smooth, Expr eps, boolean mirrored) {
+    }
+
+    /**
+     * Where a mirror looks.
+     *
+     * @param along     unit; for a rough one, about where most of what it shows comes from ({@code vec3})
+     * @param roughness 0 to 1
+     * @param sky       what it finds if there is only the sky ({@code vec3})
+     * @param open      how much of the sky over it is left, 0 to 1
+     */
+    record Look(Expr along, Expr roughness, Expr sky, Expr open) {
     }
 
     /** Changes the colour that reaches the eye: fog, glow, tone. A world's composites run in order, those of the air first. */
