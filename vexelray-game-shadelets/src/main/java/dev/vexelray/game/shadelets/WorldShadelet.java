@@ -93,8 +93,11 @@ public sealed interface WorldShadelet {
 
     /** Lights a surface. A world's lights add up. */
     non-sealed interface Light extends WorldShadelet {
-        /** The linear radiance this light sends to the eye from {@code point}, a {@code vec3}. */
-        Expr radiance(ShadingPoint point, StyleView style, Bindings bindings);
+        /**
+         * The linear radiance this light sends to the eye from {@code at}, a {@code vec3}: as a rule
+         * {@link LitPoint#lit} of where the light is, times what it is.
+         */
+        Expr radiance(LitPoint at, StyleView style, Bindings bindings);
 
         /**
          * One of vexelray-shader's lighting models as a light. Its numbers are in its code, so changing them is a new
@@ -109,11 +112,23 @@ public sealed interface WorldShadelet {
                 }
 
                 @Override
-                public Expr radiance(ShadingPoint point, StyleView style, Bindings bindings) {
-                    return shading.shade(point, bindings);
+                public Expr radiance(LitPoint at, StyleView style, Bindings bindings) {
+                    return shading.shade(at.point(), bindings);
                 }
             };
         }
+    }
+
+    /** What is all around a world: what a ray that meets nothing sees, and what surfaces mirror. A world has one, or none. */
+    non-sealed interface Sky extends WorldShadelet {
+        /**
+         * The linear light from along {@code direction}, unit, as a mirror of {@code roughness} finds it: at 0 the sky as it
+         * is, above that averaged as widely as such a mirror looks.
+         */
+        Expr along(Expr direction, Expr roughness, StyleView style);
+
+        /** What a white matt surface shows of it, whose unit normal is {@code normal}: its average by the cosine. */
+        Expr over(Expr normal, StyleView style);
     }
 
     /** Changes the colour that reaches the eye: fog, glow, tone. A world's composites run in order. */
@@ -151,10 +166,38 @@ public sealed interface WorldShadelet {
      * @param roughness 0 to 1; 1 before the first material
      * @param metallic  0 to 1; 0 before the first material
      * @param emission  linear light it gives off, whatever the lights do ({@code vec3}); 0 before the first material
+     * @param ior       what a surface without metal bends light by; 1.5 before the first material ({@link FinishStyle})
+     * @param coat      {@link CoatStyle}'s two ({@code vec2}); 0, none, before the first material
+     * @param film      {@link FilmStyle}'s two ({@code vec2}); 0, none, before the first material
      * @param relief    how the lit normal leans with the traps, as {@link ReliefStyle}'s four ({@code vec4}); 0, not at all,
      *                  before the first material
      */
-    record SurfaceVars(LocalVar albedo, LocalVar roughness, LocalVar metallic, LocalVar emission, LocalVar relief) {
+    record SurfaceVars(LocalVar albedo, LocalVar roughness, LocalVar metallic, LocalVar emission, LocalVar ior,
+                       LocalVar coat, LocalVar film, LocalVar relief) {
+    }
+
+    /**
+     * Where a light is asked, when the materials are done.
+     *
+     * @param point   for a light with a model of its own
+     * @param surface the {@code Surface} of {@code light.svl}, which has the rest: coat, film and all
+     */
+    record LitPoint(ShadingPoint point, Expr surface) {
+
+        /**
+         * What a light of strength 1 sends to the eye from here ({@code vec3}): the engine's surface, whole. Strength 1 is what
+         * a white matt surface facing the light shows as 1.
+         *
+         * @param toward the unit direction to the light ({@code vec3})
+         */
+        public Expr lit(Expr toward) {
+            return Lighting.call("lit", surface, toward);
+        }
+
+        /** The same of a light as strong from everywhere, {@code vec3}. */
+        public Expr litEvenly(Expr light) {
+            return Lighting.call("litAround", surface, light, light, light);
+        }
     }
 
     /**

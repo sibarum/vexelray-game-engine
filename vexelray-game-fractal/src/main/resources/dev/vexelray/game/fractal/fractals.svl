@@ -1,0 +1,141 @@
+// The fractals of Fractals.java: their distances, as the picture marches them and the world stands on them.
+//
+// Each returns what a source does: the distance, how much of it is safe to step, and two orbit traps.
+
+// --- the sponge ----------------------------------------------------------------------------------------------------
+
+/*
+ * The cube with a cross of three endless square bars taken out of every cell of every level. The distance to what is left
+ * when things are taken from a thing is at least the greatest of the distances each leaves, and each of these is exact or
+ * short: the cube's is exact, and a bar's is measured along one axis. A point is nearer its own cell's bars than any
+ * neighbour's, so one cell a level is enough.
+ */
+fn mengerAt(p: vec3, depth: f32) -> vec4 {
+    let levels = i32(depth);
+    let q = abs(p) - 1;
+    var d = length(max(q, 0)) + min(max(q.x, max(q.y, q.z)), 0);
+    var carvedBy = 0.0;
+    var middle = length(p);
+    var half = 1.0;
+    for level in 0..levels {
+        // From the middle of the cell the point is in; cells are 2 * half wide, one of them about the origin.
+        let size = 2 * half;
+        let c = abs(p - size * floor(p / size + 0.5));
+        middle = min(middle, length(c) / half);
+        // How deep in the deepest of the three bars, each a third of the cell across.
+        let carved = half / 3 - min(max(c.x, c.y), min(max(c.y, c.z), max(c.z, c.x)));
+        if carved > d {
+            d = carved;
+            carvedBy = f32(level + 1) / f32(levels);
+        }
+        half /= 3;
+    }
+    return vec4(d, 1, carvedBy, middle);
+}
+
+// --- the bulb ------------------------------------------------------------------------------------------------------
+
+const MOST = 12;             // iterations; MandelbulbStyle.MOST
+const ESCAPED: f32 = 2;      // outside this an orbit only grows, whatever c and the power (2 or more) are
+const FAR: f32 = 8;          // where an orbit that has escaped stops being followed: short of overflow
+const HALVINGS = 24;         // tried for a proved radius; what is left after them is below the last bit of the point
+const TINY = 1e-30;
+
+struct Orbit {
+    radius: [f32; MOST + 1],  // of each point of it, from the origin
+    axis: [f32; MOST + 1],    // and from the line through the poles
+    turns: i32,
+}
+
+/*
+ * Whether no surface is within t of the point whose orbit this is.
+ *
+ * Take every point within t of c, and let e be the farthest any of their orbits is from c's after some iteration; it
+ * starts at t. All of them are then within q = |z| + e of the origin, where raising to the power n stretches a length by at
+ * most n q^(n-1), times |sin(n a) / sin a| for a turn about the poles, a being the angle from one. That last factor is at
+ * most n, and at most q over the distance from the axis. So the next e is at most the stretch times this one, plus t. If
+ * |z| - e passes 2 at any iteration, everything within t is outside; if |z| + e is within 2 at the last, all of it is solid.
+ */
+fn nothingWithin(t: f32, orbit: Orbit, n: f32, solid: bool) -> bool {
+    var e = t;
+    for k in 0..orbit.turns {
+        let r = orbit.radius[k];
+        if !solid && r - e > ESCAPED { return true; }
+        let q = r + e;
+        let about = max(1, q / max(orbit.axis[k] - e, q / n));
+        e = n * pow(q, n - 1) * about * e + t;
+        // It has spread past anything it could prove, and would soon pass what a float holds.
+        if e > FAR * FAR { return false; }
+    }
+    let r = orbit.radius[orbit.turns];
+    return if solid { r + e <= ESCAPED } else { r - e > ESCAPED };
+}
+
+/*
+ * A point is solid when |z| <= 2 after the last iteration. An orbit past 2 only grows, so it need not be followed further to
+ * be known outside, and a solid with more iterations is inside one with fewer.
+ *
+ * The distance is the usual estimate, half the potential over its slope, which overshoots without limit in some places. So
+ * it is tried as a step, then halved until it is proved.
+ */
+fn mandelbulbAt(c: vec3, power: f32, iterations: f32) -> vec4 {
+    let n = f32(i32(power));
+    let last = i32(iterations);
+    var r = length(c);
+    // No orbit from past here comes back: |c^n + c| <= 2 needs |c|^n <= 2 + |c| <= 4.
+    let beyond = r - pow(4, 1 / n);
+    if r > ESCAPED { return vec4(beyond, 1, 0, 0); }
+
+    var z = c;
+    var slope = 1.0;
+    var traps = vec2(FAR);
+    var orbit = Orbit(radius: [0.0; MOST + 1], axis: [0.0; MOST + 1], turns: 0);
+    orbit.radius[0] = r;
+    orbit.axis[0] = length(z.xy);
+    while orbit.turns < last && r < FAR {
+        // An angle of nothing is undefined on a GPU; where there is none, any will do.
+        let down = n * atan2(orbit.axis[orbit.turns], z.z + step(r, 0));
+        let round = n * atan2(z.y, z.x + step(orbit.axis[orbit.turns], 0));
+        let grown = pow(max(r, TINY), n - 1);
+        let far = grown * r;
+        slope = n * grown * slope + 1;
+        z = c + vec3(far * sin(down) * vec2(cos(round), sin(round)), far * cos(down));
+        r = length(z);
+        orbit.turns += 1;
+        orbit.radius[orbit.turns] = r;
+        orbit.axis[orbit.turns] = length(z.xy);
+        traps = min(traps, vec2(r, abs(z.z)));
+    }
+
+    // Measured from the potential of the surface itself: 0 at |z| = 2 after the last iteration. Inside, the same slope
+    // followed in a straight line, which does not fade to 0.
+    let solid = !(r > ESCAPED);
+    var d = if solid { 0.5 * (r - ESCAPED) / slope }
+            else { 0.5 * r * (log(max(r, TINY)) - log(ESCAPED) * pow(n, f32(orbit.turns - last))) / slope };
+
+    var t = abs(d);
+    for attempt in 0..HALVINGS {
+        if nothingWithin(t, orbit, n, solid) { break; }
+        t *= 0.5;
+    }
+    if beyond > 0 && d < beyond {
+        d = beyond;
+        t = beyond;
+    }
+    return vec4(d, min(1, max(t, TINY) / max(abs(d), TINY)), traps);
+}
+
+// --- tests ---------------------------------------------------------------------------------------------------------
+
+test "outside its ball the bulb is as far as the ball" for c in vec3(-4)..vec3(4), n in 2..13 {
+    let r = length(c);
+    let at = mandelbulbAt(c, f32(n), 6);
+    assert at.y > 0 && at.y <= 1;
+    assert r <= ESCAPED || at.x == r - pow(4, 1 / f32(n));
+}
+
+test "a deeper sponge is inside a shallower one" for p in vec3(-1.2)..vec3(1.2), depth in 0..6 {
+    assert mengerAt(p, f32(depth + 1)).x >= mengerAt(p, f32(depth)).x;
+    agree mengerAt(p, f32(depth)).x within 1e-6;
+    agree mengerAt(p, f32(depth)) within 1e-4;  // a trap is measured in cells, and the smallest are 1 / 81 across
+}

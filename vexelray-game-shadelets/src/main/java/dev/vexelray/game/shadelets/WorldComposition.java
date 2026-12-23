@@ -18,9 +18,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 
 import static dev.vexelray.ir.Ir.F32;
 import static dev.vexelray.ir.Ir.I32;
+import static dev.vexelray.ir.Ir.V2;
 import static dev.vexelray.ir.Ir.V3;
 import static dev.vexelray.ir.Ir.V4;
 import static dev.vexelray.ir.Ir.add;
@@ -38,6 +40,7 @@ import static dev.vexelray.ir.Ir.mul;
 import static dev.vexelray.ir.Ir.scale;
 import static dev.vexelray.ir.Ir.sub;
 import static dev.vexelray.ir.Ir.toInt;
+import static dev.vexelray.ir.Ir.v2;
 import static dev.vexelray.ir.Ir.v3;
 import static dev.vexelray.ir.Ir.v4;
 import static dev.vexelray.ir.Ir.w;
@@ -62,7 +65,8 @@ import static dev.vexelray.ir.Ir.z;
  *                        material count, (id, shared offset, instance offset) per material,
  *                        cut count,      (id, shared offset, instance offset) per material of a cut face ]
  * shell at S:          [ plane count, (normal x, y, z, distance) per plane ]
- * environment at E:    [ light count,     (id, shared offset) per light,
+ * environment at E:    [ sky id, or -1 | shared offset,
+ *                        light count,     (id, shared offset) per light,
  *                        composite count, (id, shared offset) per composite ]
  * </pre>
  *
@@ -77,12 +81,6 @@ import static dev.vexelray.ir.Ir.z;
  */
 public final class WorldComposition {
 
-    /**
-     * The revision of the code this class puts around the shadelets, part of {@link WorldManifest#hash}: moved when
-     * that code reads the tables differently.
-     */
-    public static final String CODE_REVISION = "world-3";
-
     /** Where the tables are for a drawing host: the set and binding the canvas has them at. */
     public static final Buffer TABLES = new Buffer("worldTables", 2, 0, F32);
 
@@ -95,9 +93,16 @@ public final class WorldComposition {
     /** In a record, the shell of an object that has none. */
     public static final int NO_SHELL = -1;
 
+    /** In an environment, the sky of one that has none. */
+    public static final int NO_SKY = -1;
+
+    /** Where in an environment its lights are. */
+    private static final int LIGHTS = 2;
+
     private final List<WorldShadelet.Source> sources = new ArrayList<>();
     private final List<WorldShadelet.Modifier> modifiers = new ArrayList<>();
     private final List<WorldShadelet.Material> materials = new ArrayList<>();
+    private final List<WorldShadelet.Sky> skies = new ArrayList<>();
     private final List<WorldShadelet.Light> lights = new ArrayList<>();
     private final List<WorldShadelet.Composite> composites = new ArrayList<>();
     private final List<WorldShadelet> all;
@@ -107,6 +112,9 @@ public final class WorldComposition {
         all = List.copyOf(shadelets);
         Map<String, WorldShadelet> names = new LinkedHashMap<>();
         Map<String, Function> functions = new LinkedHashMap<>();
+        for (Function f : Lighting.functions()) {
+            functions.put(f.name(), f);
+        }
         for (WorldShadelet shadelet : all) {
             String name = shadelet.name();
             if (name == null || name.isEmpty() || name.chars().anyMatch(Character::isWhitespace)) {
@@ -126,6 +134,12 @@ public final class WorldComposition {
                 case WorldShadelet.Source s -> sources.add(s);
                 case WorldShadelet.Modifier m -> modifiers.add(m);
                 case WorldShadelet.Material m -> materials.add(m);
+                case WorldShadelet.Sky s -> {
+                    if (s.style().instanceFloats() > 0) {
+                        throw perInstance(s);
+                    }
+                    skies.add(s);
+                }
                 case WorldShadelet.Light l -> {
                     if (l.style().instanceFloats() > 0) {
                         throw perInstance(l);
@@ -147,8 +161,8 @@ public final class WorldComposition {
     }
 
     private static IllegalArgumentException perInstance(WorldShadelet shadelet) {
-        return new IllegalArgumentException("'" + shadelet.name() + "' has per-instance fields, but a light or a "
-                + "composite is the world's, not an object's");
+        return new IllegalArgumentException("'" + shadelet.name() + "' has per-instance fields, but a sky, a "
+                + "light or a composite is the world's, not an object's");
     }
 
     /** The shadelets, each in its role, in the order given; names unique across all of them. */
@@ -169,6 +183,7 @@ public final class WorldComposition {
         entries(entries, sources, WorldManifest.Role.SOURCE);
         entries(entries, modifiers, WorldManifest.Role.MODIFIER);
         entries(entries, materials, WorldManifest.Role.MATERIAL);
+        entries(entries, skies, WorldManifest.Role.SKY);
         entries(entries, lights, WorldManifest.Role.LIGHT);
         entries(entries, composites, WorldManifest.Role.COMPOSITE);
         return new WorldManifest(entries);
@@ -197,12 +212,15 @@ public final class WorldComposition {
      *                   {@code eps} is how wide a pixel is there, which relief is as fine as
      *                   The sample may be {@code distanceAt}'s or {@code fieldAt}'s there. Where the shell is as near the
      *                   surface as what it cuts, or nearer, the look's {@link WorldLook#cut} materials are used
+     * @param skyAt      {@code vec3 skyAt(int environment, vec3 direction, float roughness)}: the linear light of the sky along
+     *                   a unit direction, as a mirror of that roughness finds it; 0 is the sky itself. Black without one
      * @param composite  {@code vec3 composite(vec3 colour, vec3 direction, float distance, int environment)}: the
      *                   colour as it reaches the eye along a ray
      * @param all        every function to add to a module, helpers first
      */
     public record Functions(Function distanceAt, Function fieldAt, Function shellAt, Function normalAt,
-                            Function fieldNormalAt, Function shade, Function composite, List<Function> all) {
+                            Function fieldNormalAt, Function shade, Function skyAt, Function composite,
+                            List<Function> all) {
     }
 
     /** The functions reading {@link #TABLES}. */
@@ -218,11 +236,16 @@ public final class WorldComposition {
         Function normalAt = normalAt("normalAt", distanceAt);
         Function fieldNormalAt = normalAt("fieldNormalAt", fieldAt);
         Function leaningAt = leaningAt(tables, fieldAt);
-        Function shade = shade(tables, shellAt, leaningAt);
+        Function skyAt = sky(tables, "skyAt", List.of(I32, V3, F32),
+                (sky, style) -> sky.along(new Expr.Param(1, V3), new Expr.Param(2, F32), style));
+        Function skyOver = sky(tables, "skyOverIt", List.of(I32, V3), (sky, style) -> sky.over(new Expr.Param(1, V3), style));
+        Function shade = shade(tables, shellAt, leaningAt, skyAt, skyOver);
         Function composite = composite(tables);
         List<Function> list = new ArrayList<>(helpers);
-        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, shade, composite));
-        return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, composite, List.copyOf(list));
+        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, skyAt, skyOver, shade,
+                composite));
+        return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, skyAt, composite,
+                List.copyOf(list));
     }
 
     /**
@@ -361,42 +384,42 @@ public final class WorldComposition {
         return new Function(name, new Type.FunctionType(V3, List.of(I32, V3, F32)), new Region(body));
     }
 
-/**
- * {@code vec3 leaningAt(int object, vec3 p, vec3 normal, float eps, vec4 relief)}: the normal of a surface that stands
- * as high as the traps say. Their slope is taken over a pixel, and only the part of it along the surface leans it.
- */
-private static Function leaningAt(Buffer tables, Function fieldAt) {
-    Expr object = new Expr.Param(0, I32);
-    Expr p = new Expr.Param(1, V3);
-    Expr normal = new Expr.Param(2, V3);
-    Expr eps = new Expr.Param(3, F32);
-    Expr relief = new Expr.Param(4, V4);
-    LocalVar slope = new LocalVar("slope", V3);
-    LocalVar there = new LocalVar("there", V4);
-    LocalVar width = new LocalVar("width", F32);
-    LocalVar steep = new LocalVar("steep", F32);
-    Expr g = new Expr.Read(slope);
-    Expr t = new Expr.Read(there);
-    List<Statement> body = new ArrayList<>();
-    body.add(new Statement.DeclareVar(slope, v3(0, 0, 0)));
-    body.add(new Statement.DeclareVar(there, v4(0, 0, 0, 0)));
-    for (double[] c : CORNERS) {
-        Expr corner = v3(c[0], c[1], c[2]);
-        body.add(new Statement.Assign(there, new Expr.Call(fieldAt, List.of(object, add(p, scale(corner, eps))))));
-        body.add(new Statement.Assign(slope, add(g,
-                scale(corner, add(mul(x(relief), z(t)), mul(y(relief), w(t)))))));
+    /**
+     * {@code vec3 leaningAt(int object, vec3 p, vec3 normal, float eps, vec4 relief)}: the normal of a surface that stands
+     * as high as the traps say. Their slope is taken over a pixel, and only the part of it along the surface leans it.
+     */
+    private static Function leaningAt(Buffer tables, Function fieldAt) {
+        Expr object = new Expr.Param(0, I32);
+        Expr p = new Expr.Param(1, V3);
+        Expr normal = new Expr.Param(2, V3);
+        Expr eps = new Expr.Param(3, F32);
+        Expr relief = new Expr.Param(4, V4);
+        LocalVar slope = new LocalVar("slope", V3);
+        LocalVar there = new LocalVar("there", V4);
+        LocalVar width = new LocalVar("width", F32);
+        LocalVar steep = new LocalVar("steep", F32);
+        Expr g = new Expr.Read(slope);
+        Expr t = new Expr.Read(there);
+        List<Statement> body = new ArrayList<>();
+        body.add(new Statement.DeclareVar(slope, v3(0, 0, 0)));
+        body.add(new Statement.DeclareVar(there, v4(0, 0, 0, 0)));
+        for (double[] c : CORNERS) {
+            Expr corner = v3(c[0], c[1], c[2]);
+            body.add(new Statement.Assign(there, new Expr.Call(fieldAt, List.of(object, add(p, scale(corner, eps))))));
+            body.add(new Statement.Assign(slope, add(g,
+                    scale(corner, add(mul(x(relief), z(t)), mul(y(relief), w(t)))))));
+        }
+        // In the object's units, height and width alike.
+        body.add(new Statement.DeclareVar(width, div(eps, load(tables, add(object, i(4))))));
+        Expr wide = div(new Expr.Read(width), w(relief));
+        body.add(new Statement.Assign(slope, scale(sub(g, scale(normal, dot(g, normal))),
+                div(f(0.25), mul(new Expr.Read(width), add(f(1.0), mul(wide, wide)))))));
+        body.add(new Statement.DeclareVar(steep, add(f(1.0), div(length(g), z(relief)))));
+        body.add(new Statement.Return(Expr.MathCall.normalize(sub(normal, scale(g, div(f(1.0), new Expr.Read(steep)))))));
+        return new Function("leaningAt", new Type.FunctionType(V3, List.of(I32, V3, V3, F32, V4)), new Region(body));
     }
-    // In the object's units, height and width alike.
-    body.add(new Statement.DeclareVar(width, div(eps, load(tables, add(object, i(4))))));
-    Expr wide = div(new Expr.Read(width), w(relief));
-    body.add(new Statement.Assign(slope, scale(sub(g, scale(normal, dot(g, normal))),
-            div(f(0.25), mul(new Expr.Read(width), add(f(1.0), mul(wide, wide)))))));
-    body.add(new Statement.DeclareVar(steep, add(f(1.0), div(length(g), z(relief)))));
-    body.add(new Statement.Return(Expr.MathCall.normalize(sub(normal, scale(g, div(f(1.0), new Expr.Read(steep)))))));
-    return new Function("leaningAt", new Type.FunctionType(V3, List.of(I32, V3, V3, F32, V4)), new Region(body));
-}
 
-private Function shade(Buffer tables, Function shellAt, Function leaningAt) {
+    private Function shade(Buffer tables, Function shellAt, Function leaningAt, Function skyAt, Function skyOver) {
         Expr object = new Expr.Param(0, I32);
         Expr p = new Expr.Param(1, V3);
         Expr normal = new Expr.Param(2, V3);
@@ -409,7 +432,7 @@ private Function shade(Buffer tables, Function shellAt, Function leaningAt) {
         LocalVar materialsAt = new LocalVar("materialsAt", I32);
         var surface = new WorldShadelet.SurfaceVars(new LocalVar("albedo", V3), new LocalVar("roughness", F32),
                 new LocalVar("metallic", F32), new LocalVar("emission", V3),
-                new LocalVar("relief", V4));
+                new LocalVar("ior", F32), new LocalVar("coat", V2), new LocalVar("film", V2), new LocalVar("relief", V4));
         var at = new WorldShadelet.MaterialPoint(p, new Expr.Read(local), normal, view, sample);
 
         List<Statement> body = new ArrayList<>();
@@ -419,15 +442,18 @@ private Function shade(Buffer tables, Function shellAt, Function leaningAt) {
         body.add(new Statement.DeclareVar(surface.roughness(), f(1.0)));
         body.add(new Statement.DeclareVar(surface.metallic(), f(0.0)));
         body.add(new Statement.DeclareVar(surface.emission(), v3(0, 0, 0)));
+        body.add(new Statement.DeclareVar(surface.ior(), f(1.5)));
+        body.add(new Statement.DeclareVar(surface.coat(), v2(f(0.0), f(0.0))));
+        body.add(new Statement.DeclareVar(surface.film(), v2(f(0.0), f(0.0))));
         body.add(new Statement.DeclareVar(surface.relief(), v4(0, 0, 0, 0)));
         Expr readLook = new Expr.Read(look);
         body.add(new Statement.DeclareVar(materialsAt,
-        add(add(readLook, i(4)), mul(index(tables, add(readLook, i(3))), i(3)))));
-Expr readMaterials = new Expr.Read(materialsAt);
-body.add(new Statement.If(lt(new Expr.Call(shellAt, List.of(object, p)), x(sample)), Region.of(),
-        Region.of(new Statement.Assign(materialsAt,
-                add(add(readMaterials, i(1)), mul(index(tables, readMaterials), i(3)))))));
-walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(materialsAt), i(1)), 3, false,
+                add(add(readLook, i(4)), mul(index(tables, add(readLook, i(3))), i(3)))));
+        Expr readMaterials = new Expr.Read(materialsAt);
+        body.add(new Statement.If(lt(new Expr.Call(shellAt, List.of(object, p)), x(sample)), Region.of(),
+                Region.of(new Statement.Assign(materialsAt,
+                        add(add(readMaterials, i(1)), mul(index(tables, readMaterials), i(3)))))));
+        walk(body, "material", tables, readMaterials, add(readMaterials, i(1)), 3, false,
                 entry -> {
                     Map<Integer, Region> branches = new TreeMap<>();
                     for (int k = 0; k < materials.size(); k++) {
@@ -445,11 +471,30 @@ walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(mat
                         List.of(object, p, normal, new Expr.Param(6, F32), new Expr.Read(surface.relief()))))),
                 Region.of()));
 
+        LocalVar straight = new LocalVar("straight", V3);
+        Expr lean = new Expr.Read(leaning);
+        Expr rough = new Expr.Read(surface.roughness());
+        Expr coat = new Expr.Read(surface.coat());
+        body.add(new Statement.DeclareVar(straight, Lighting.call("straightOn", new Expr.Read(surface.albedo()),
+                new Expr.Read(surface.metallic()), new Expr.Read(surface.ior()), new Expr.Read(surface.film()),
+                max(dot(lean, view), f(0.0)))));
+        Expr whole = new Expr.Composite(Lighting.SURFACE, List.of(lean, normal, view, new Expr.Read(surface.albedo()),
+                new Expr.Read(straight), rough, new Expr.Read(surface.metallic()), coat));
+
         LocalVar lit = new LocalVar("lit", V3);
         body.add(new Statement.DeclareVar(lit, new Expr.Read(surface.emission())));
-        ShadingPoint point = new ShadingPoint(p, new Expr.Read(leaning), view, new Expr.Read(surface.albedo()),
-                new Expr.Read(surface.roughness()), new Expr.Read(surface.metallic()), ShadingPoint.NO_PAYLOAD);
-        walk(body, "light", tables, environment, add(environment, i(1)), 2, false, entry -> {
+        ShadingPoint point = new ShadingPoint(p, lean, view, new Expr.Read(surface.albedo()), rough,
+                new Expr.Read(surface.metallic()), ShadingPoint.NO_PAYLOAD);
+        var litPoint = new WorldShadelet.LitPoint(point, whole);
+        if (!skies.isEmpty()) {
+            Expr glazed = y(coat);
+            Expr around = Lighting.call("litAround", whole, new Expr.Call(skyOver, List.of(environment, lean)),
+                    new Expr.Call(skyAt, List.of(environment, Lighting.call("mostlyAlong", lean, view, rough), rough)),
+                    new Expr.Call(skyAt, List.of(environment, Lighting.call("mostlyAlong", normal, view, glazed), glazed)));
+            body.add(new Statement.If(lt(index(tables, environment), i(0)), Region.of(),
+                    Region.of(new Statement.Assign(lit, add(new Expr.Read(lit), around)))));
+        }
+        walk(body, "light", tables, add(environment, i(LIGHTS)), add(environment, i(LIGHTS + 1)), 2, false, entry -> {
             Map<Integer, Region> branches = new TreeMap<>();
             for (int k = 0; k < lights.size(); k++) {
                 WorldShadelet.Light light = lights.get(k);
@@ -459,7 +504,7 @@ walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(mat
                     code.add(new Statement.DeclareVar(bound, value));
                     return new Expr.Read(bound);
                 };
-                Expr radiance = light.radiance(point, worldView(light.style(), tables, entry), bindings);
+                Expr radiance = light.radiance(litPoint, worldView(light.style(), tables, entry), bindings);
                 code.add(new Statement.Assign(lit, add(new Expr.Read(lit), radiance)));
                 branches.put(k, new Region(code));
             }
@@ -467,6 +512,26 @@ walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(mat
         });
         body.add(new Statement.Return(new Expr.Read(lit)));
         return new Function("shade", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, V4, I32, F32)), new Region(body));
+    }
+
+    /** A question for whatever sky the environment names; black where it names none. Its parameters start with it. */
+    private Function sky(Buffer tables, String name, List<Type> parameters,
+                         BiFunction<WorldShadelet.Sky, StyleView, Expr> asked) {
+        Expr environment = new Expr.Param(0, I32);
+        LocalVar id = new LocalVar("id", I32);
+        LocalVar light = new LocalVar("light", V3);
+        Map<Integer, Region> branches = new TreeMap<>();
+        for (int k = 0; k < skies.size(); k++) {
+            WorldShadelet.Sky sky = skies.get(k);
+            branches.put(k, Region.of(
+                    new Statement.Assign(light, asked.apply(sky, worldView(sky.style(), tables, environment)))));
+        }
+        List<Statement> body = new ArrayList<>();
+        body.add(new Statement.DeclareVar(id, index(tables, environment)));
+        body.add(new Statement.DeclareVar(light, v3(0, 0, 0)));
+        body.addAll(dispatch(new Expr.Read(id), branches));
+        body.add(new Statement.Return(new Expr.Read(light)));
+        return new Function(name, new Type.FunctionType(V3, parameters), new Region(body));
     }
 
     private Function composite(Buffer tables) {
@@ -477,7 +542,7 @@ walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(mat
         List<Statement> body = new ArrayList<>();
         body.add(new Statement.DeclareVar(colour, new Expr.Param(0, V3)));
         body.add(new Statement.DeclareVar(compositesAt,
-                add(add(environment, i(1)), mul(index(tables, environment), i(2)))));
+                add(add(environment, i(LIGHTS + 1)), mul(index(tables, add(environment, i(LIGHTS))), i(2)))));
         walk(body, "composite", tables, new Expr.Read(compositesAt), add(new Expr.Read(compositesAt), i(1)), 2, false,
                 entry -> {
                     Map<Integer, Region> branches = new TreeMap<>();

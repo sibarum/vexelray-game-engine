@@ -1,12 +1,15 @@
 package dev.vexelray.game.fractal;
 
 import dev.vexelray.canvas.Color;
+import dev.vexelray.canvas.shadelet.Look;
 import dev.vexelray.game.shadelets.CoreWorld;
 import dev.vexelray.game.shadelets.Environment;
 import dev.vexelray.game.shadelets.SphereStyle;
 import dev.vexelray.game.shadelets.SphereStyleLayout;
 import dev.vexelray.game.shadelets.World;
 import dev.vexelray.game.shadelets.WorldLook;
+import dev.vexelray.game.shadelets.WorldShadelet;
+import dev.vexelray.shader.Shadings;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,7 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What a game asks: where a surface is, which way it faces, and what a ray meets. */
 class TwinTest {
 
-    private final World world = new World(CoreWorld.composition().with(Fractals.ALL));
+    private final World world = new World(CoreWorld.composition().with(Fractals.ALL)
+            .with(List.of(WorldShadelet.Light.of(Shadings.unlit()))));
     private final int sphere = world.add(WorldLook.of(SphereStyleLayout.use("sphere", new SphereStyle(1))), 10, 0, 0, 2);
     private final int sponge = world.add(WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(3))), 0, 0, 0, 3);
     private final int bulb = world.add(WorldLook.of(MandelbulbStyleLayout.use("mandelbulb", new MandelbulbStyle(8, 4))),
@@ -103,8 +107,7 @@ class TwinTest {
                         1, 0))));
         int object = world.add(look, 0, 0, 0, 1);
         int environment = world.table.environment(new Environment(List.of(
-                dev.vexelray.game.shadelets.AmbientStyleLayout.use("ambient",
-                        new dev.vexelray.game.shadelets.AmbientStyle(new Color(1, 1, 1, 1)))), List.of()));
+                Look.Use.of("shading:" + Shadings.unlit().id())), List.of()));
         float[][] lit = world.shade("orbit", 1e-4,
                 new float[] {object, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, environment, 1e-3f},
                 new float[] {object, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, environment, 1e-3f});

@@ -16,7 +16,8 @@ stored as columns, game-character walks a body over the sponge, and game-demo is
   data, loaded at run time. Never make an entity, a region or a loaded thing a `@Component` or give it a topic.
 - `vexelray-game-render` never depends on a host (`-pane`, `-window`, vexelray-gui). Anything both hosts need goes in
   `-render` or below, never in both hosts.
-- A shadelet is pure vastir IR, so it runs on the CPU as well. A fractal's CPU twin and its GPU form are the same
+- A shadelet is pure vastir IR, so it runs on the CPU as well. Write a new shader function in the shader language (an `.svl`
+  resource, as `fractals.svl` is; `supirvast/docs/language.md`), not in Java. A fractal's CPU twin and its GPU form are the same
   function; agreement between them is a test, not a hope.
 
 Anything you notice and do not fix goes in [docs/TODO.md](docs/TODO.md). An entry is deleted when it is done, not ticked.
@@ -27,7 +28,7 @@ modifiable:
 | Repo | What it gives this one |
 | --- | --- |
 | **vexelray** | `RenderTechnique` (`docs/techniques.md`), the canvas shadelets this repo's 3D host mirrors (`vexelray-canvas`, `vexelray-shadelet-codegen`), `vexelray-surface`, `technique-sdf`, `-mesh`, `-canvas`, `-panel`, `ClipDepth`; the Menger clip-shell prototype (`docs/clip-shells.md`) |
-| **supirvast** | The IR every shadelet is written in, the CPU backend (vast), `vastir-pbr`; `docs/shadelets.md` |
+| **supirvast** | The IR every shadelet is written in, the CPU backend (vast), `vastir-pbr`; the shader language (`docs/language.md`); `docs/shadelets.md` |
 | **vexelray-fields** | `vexelray-fields-fractal`: fractal coverage, `Lod`, `Footprint` |
 | **vexelray-gui** | `TechniqueView` and `TechniquePane`, the device feed (`docs/plans/device-feed.md`), the overlay's widgets |
 | **vexelray-framework** | The annotation processor and its rules: `docs/threading.md` (T1 to T7), `docs/components.md` |

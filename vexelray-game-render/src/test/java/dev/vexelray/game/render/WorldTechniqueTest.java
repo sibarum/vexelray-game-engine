@@ -29,6 +29,8 @@ import dev.vexelray.game.shadelets.CoreWorld;
 import dev.vexelray.game.shadelets.Environment;
 import dev.vexelray.game.shadelets.SphereStyle;
 import dev.vexelray.game.shadelets.SphereStyleLayout;
+import dev.vexelray.game.shadelets.SkyStyle;
+import dev.vexelray.game.shadelets.SkyStyleLayout;
 import dev.vexelray.game.shadelets.WorldComposition;
 import dev.vexelray.game.shadelets.WorldLook;
 import dev.vexelray.game.shadelets.WorldShadelet;
@@ -42,6 +44,7 @@ import dev.vexelray.vulkan.present.GraphicsPipeline;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -125,7 +128,7 @@ class WorldTechniqueTest {
     void everyPixelIsWhatTheTwinMeetsAlongTheCamerasRay() {
         Scene scene = scene();
         Pictures.Picture picture = Pictures.draw(W, H,
-                new WorldTechnique(SHADER, scene.tables(), Color.BLACK, numbers(CAMERA)));
+                new WorldTechnique(SHADER, scene.tables(), numbers(CAMERA)));
         Twin twin = new Twin(COMPOSITION);
         twin.tables(scene.tables().floats());
         int hits = 0;
@@ -158,7 +161,7 @@ class WorldTechniqueTest {
         double wall = 3.0;
         Scene scene = scene();
         Pictures.Picture picture = Pictures.draw(W, H,
-                new WorldTechnique(SHADER, scene.tables(), Color.BLACK, numbers(CAMERA)), new Wall(wall));
+                new WorldTechnique(SHADER, scene.tables(), numbers(CAMERA)), new Wall(wall));
         Twin twin = new Twin(COMPOSITION);
         twin.tables(scene.tables().floats());
         Vec forward = CAMERA.placement().turn().apply(Vec.Z);
@@ -186,9 +189,10 @@ class WorldTechniqueTest {
     /** With nothing set and nothing in it, a world is its sky, encoded as every target of the stack takes colour. */
     @Test
     void anEmptyWorldIsItsSky() {
-        WorldTables empty = WorldTables.of(COMPOSITION).build();
+        WorldTables empty = WorldTables.of(COMPOSITION).environment(new Environment(
+                SkyStyleLayout.use("sky", SkyStyle.even(Color.rgb(0.2f, 0.5f, 1))), List.of(), List.of())).build();
         Pictures.Picture picture = Pictures.draw(8, 8,
-                new WorldTechnique(SHADER, empty, Color.rgb(0.2f, 0.5f, 1), i -> 0));
+                new WorldTechnique(SHADER, empty, i -> 0));
         for (int k = 0; k < 64; k++) {
             assertEquals(0.2, picture.linear(k % 8, k / 8, 0), 0.004);
             assertEquals(0.5, picture.linear(k % 8, k / 8, 1), 0.004);
@@ -236,5 +240,22 @@ class WorldTechniqueTest {
             parts.pipeline.close();
             parts.commands.close();
         }
+    }
+
+    /** Compiled SPIR-V is found by its name, so whatever changes the code has to change that, and nothing else does. */
+    @Test
+    void aShaderIsNamedByItsCode() {
+        assertEquals(SHADER.name(), new WorldShader(COMPOSITION, LENS, March.DEFAULT) {
+        }.name());
+        List<String> names = List.of(SHADER.name(),
+                new WorldShader(COMPOSITION, new Lens(1.2, new ClipDepth(0.05, FAR)), March.DEFAULT) {
+                }.name(),
+                new WorldShader(COMPOSITION, LENS, new March(77, March.DEFAULT.closest(), March.DEFAULT.trust())) {
+                }.name(),
+                new WorldShader(CoreWorld.composition().with(Fractals.ALL), LENS, March.DEFAULT) {
+                }.name(),
+                new WorldShader(WorldComposition.of(CoreWorld.ALL.reversed()), LENS, March.DEFAULT) {
+                }.name());
+        assertEquals(names.size(), Set.copyOf(names).size(), names::toString);
     }
 }

@@ -51,6 +51,10 @@ public final class World {
         return Backends.call(name, functions.shade(), functions.all(), tables(), tolerance, rows);
     }
 
+    public float[][] skyAt(String name, double tolerance, float[]... rows) {
+        return Backends.call(name, functions.skyAt(), functions.all(), tables(), tolerance, rows);
+    }
+
     public float[][] composite(String name, double tolerance, float[]... rows) {
         return Backends.call(name, functions.composite(), functions.all(), tables(), tolerance, rows);
     }

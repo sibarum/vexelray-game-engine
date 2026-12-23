@@ -1,0 +1,334 @@
+// How a surface sends light on, and the sky it finds it in.
+//
+// A light of strength 1 is one that a white matt surface facing it shows as 1: what a physicist divides by pi has been.
+// Everything is linear, and no surface sends more than reaches it.
+
+const PI: f32 = 3.14159265;
+const SHARPEST = 0.045;       // roughness: a highlight any smaller falls between pixels, and out of what an f32 holds
+const PLAIN = 0.04;           // what glass, varnish and most things without metal reflect straight on
+
+struct Surface {
+    normal: vec3,             // unit, as it leans
+    smooth: vec3,             // unit, as the coat over it lies
+    view: vec3,               // unit, to the eye
+    albedo: vec3,
+    straight: vec3,           // what it reflects straight on, from straightOn()
+    roughness: f32,
+    metallic: f32,
+    coat: vec2,               // how much of it is under a clear coat, and the coat's roughness
+}
+
+// --- the highlight ---------------------------------------------------------------------------------------------------
+
+/*
+ * What a rough mirror sends to the eye under even white light: .x if it reflects everything, .y the part that is there only
+ * for light at a grazing angle. For one that reflects f straight on it is f * (x - y) + y.
+ *
+ * Fitted to GGX with Smith's height-correlated shadowing, integrated: x within 1.6 percent of itself, and what is reflected at
+ * f = 0.04 within 3.7. The usual short fit (Karis, 2014) is as much as half off at a grazing angle.
+ */
+fn evenly(mu: f32, roughness: f32) -> vec2 {
+    let r = clamp(roughness, SHARPEST, 1);
+    let m = clamp(mu, 0.01, 1);
+    let a = r * r;
+    let s = m / sqrt(m * m + a * a);
+    let all = 1.20394 + r * (-1.42017 + r * (3.85500 + r * (-4.27158 + r * 1.59353)))
+            + s * (-0.92250 + r * (1.49349 + r * (-3.45556 + r * 0.60685))
+            + s * (2.24814 + r * (0.99154 + r * 1.14353)
+            + s * (-3.88641 - r * 1.30186
+            + s * 2.38098)));
+    let q = sqrt(m);
+    let over = 0.96947 + r * (-1.23073 + r * 0.53660) + q * (-0.92203 + r * 0.34302 + q * 0.56760);
+    let under = 1 + r * (0.92307 + r * 4.13145) + q * (-1.62191 - r * 5.60892 + q * 2.41418);
+    let left = 1 - 0.9 * m;
+    let whole = clamp(all, 0.2, 1);
+    return vec2(whole, clamp(sq(sq(left)) * left * over / under, 0, whole));
+}
+
+/*
+ * How much of what falls on it a rough mirror sends on when it comes evenly from everywhere. What bounces more than once
+ * among its bumps is put back, each bounce taking the mirror's colour again (Turquin, 2019): without it a rough metal is
+ * up to 70 percent too dark.
+ */
+fn mirrored(straight: vec3, mu: f32, roughness: f32) -> vec3 {
+    let e = evenly(mu, roughness);
+    return min((straight * (e.x - e.y) + e.y) * (1 + straight * (1 / e.x - 1)), 1);
+}
+
+/* What a rough mirror sends to the eye of a light of strength 1. */
+fn highlight(n: vec3, v: vec3, l: vec3, straight: vec3, roughness: f32) -> vec3 {
+    let nl = dot(n, l);
+    if nl <= 0 { return vec3(0); }
+    let r = clamp(roughness, SHARPEST, 1);
+    let a = r * r;
+    let nv = max(dot(n, v), 1e-3);
+    let h = normalize(l + v);
+    let nh = max(dot(n, h), 0);
+    // 1 - nh^2 by the cross product: by subtraction a sharp highlight is lost to rounding.
+    let c = cross(n, h);
+    let k = a / (dot(c, c) + sq(nh * a));
+    let shadow = 0.5 / (nl * sqrt(nv * nv * (1 - a * a) + a * a) + nv * sqrt(nl * nl * (1 - a * a) + a * a));
+    let graze = 1 - max(dot(v, h), 0);
+    let fresnel = straight + (1 - straight) * (sq(sq(graze)) * graze);
+    let again = 1 + straight * (1 / evenly(nv, r).x - 1);
+    return fresnel * again * (k * k * shadow * nl);
+}
+
+// --- a surface -------------------------------------------------------------------------------------------------------
+
+/*
+ * What a light of strength 1 from `toward` sends to the eye: the coat, then of what gets through it the mirror, then the rest matt.
+ * What is neither metal nor not, which nothing is but an edge between the two, comes out a little dark.
+ */
+fn lit(s: Surface, toward: vec3) -> vec3 {
+    let mu = max(dot(s.normal, s.view), 1e-3);
+    let matt = s.albedo * (1 - s.metallic) * max(dot(s.normal, toward), 0);
+    var out = highlight(s.normal, s.view, toward, s.straight, s.roughness)
+            + (1 - mirrored(s.straight, mu, s.roughness)) * matt;
+    if s.coat.x > 0 {
+        let taken = s.coat.x * mirrored(vec3(PLAIN), max(dot(s.smooth, s.view), 1e-3), s.coat.y).x;
+        out = out * (1 - taken) + s.coat.x * highlight(s.smooth, s.view, toward, vec3(PLAIN), s.coat.y);
+    }
+    return out;
+}
+
+/*
+ * The same of light from all around. `matt` is the light as a white matt surface would show it, `mirror` as the surface's
+ * own rough mirror finds it and `glaze` as its coat does. All three the same is even light.
+ */
+fn litAround(s: Surface, matt: vec3, mirror: vec3, glaze: vec3) -> vec3 {
+    let shine = mirrored(s.straight, max(dot(s.normal, s.view), 1e-3), s.roughness);
+    var out = shine * mirror + (1 - shine) * s.albedo * (1 - s.metallic) * matt;
+    if s.coat.x > 0 {
+        let taken = s.coat.x * mirrored(vec3(PLAIN), max(dot(s.smooth, s.view), 1e-3), s.coat.y);
+        out = out * (1 - taken) + taken * glaze;
+    }
+    return out;
+}
+
+/* Where a rough mirror mostly looks: as it gets rougher, less along the reflection and more along the normal. */
+fn mostlyAlong(n: vec3, v: vec3, roughness: f32) -> vec3 {
+    let r = saturate(roughness);
+    let smooth = 1 - r;
+    return normalize(mix(n, reflect(-v, n), smooth * (sqrt(smooth) + r)));
+}
+
+// --- what is reflected straight on -----------------------------------------------------------------------------------
+
+fn between(one: vec3, other: vec3) -> vec3 {
+    let r = (one - other) / (one + other);
+    return r * r;
+}
+
+/*
+ * The colour of a wave that comes back twice, `path` nm apart and turned by `turn`, one for each of red, green and blue: the
+ * eye's three curves, as waves (Belcour and Barla, 2017), with even light made white. No path at all is 1.
+ */
+fn seen(path: f32, turn: vec3) -> vec3 {
+    let w = 2 * PI * path * 1e-3;     // path in micrometres, so nothing below is out of an f32's reach
+    let x = 0.84659 * cos(1.6810 * w + turn) * exp(-4.3278e-3 * w * w)
+          + 0.15387 * cos(2.2399 * w + turn) * exp(-4.5282e-3 * w * w);
+    let y = 1.00022 * cos(1.7953 * w + turn) * exp(-9.3046e-3 * w * w);
+    let z = 1.00112 * cos(2.2084 * w + turn) * exp(-6.6121e-3 * w * w);
+    return vec3(2.68958, -1.02211, 0.06122) * x + vec3(-1.27583, 1.97829, -0.22449) * y + vec3(-0.41378, 0.04382, 1.16327) * z;
+}
+
+/*
+ * What a surface that reflects `straight` does under a clear film `thick` nm thick, seen at an angle of cosine mu. Light that
+ * went through the film and back meets light that did not, and which colours are in step goes by the way through: a soap
+ * bubble, oil on water, tempered steel. (Belcour and Barla, 2017, with two bounces.) One of a few nm is no film.
+ */
+fn underFilm(straight: vec3, thick: f32, ior: f32, mu: f32) -> vec3 {
+    let graze = pow(1 - mu, 5);
+    let bare = straight + (1 - straight) * graze;
+    let within = sqrt(1 - (1 - mu * mu) / (ior * ior));
+    let top = between(vec3(ior), vec3(1)).x;
+    let first = top + (1 - top) * graze;
+    let root = sqrt(min(straight, 0.9999));
+    let base = (1 + root) / (1 - root);
+    let low = between(base, vec3(ior));
+    let second = low + (1 - low) * pow(1 - within, 5);
+    // Half a wave is lost against what is denser.
+    let turn = PI * step(base, vec3(ior)) + (if ior < 1 { PI } else { 0.0 });
+    let path = 2 * ior * thick * within;
+    let both = clamp(first * second, 1e-5, 0.9999);
+    let r = sqrt(both);
+    let through = 1 - first;
+    let back = through * through * second / (1 - both);
+    let swing = back - through;
+    let film = first + back + 2 * swing * r * seen(path, turn) + 2 * swing * r * r * seen(2 * path, 2 * turn);
+    return saturate(mix(bare, film, smoothstep(0, 30, thick)));
+}
+
+/*
+ * What a surface reflects straight on. A metal reflects its own colour; anything else as much as `ior` says, white. Under a
+ * film it is what looks right from where the eye is, in the terms the rest of this file has for it.
+ */
+fn straightOn(albedo: vec3, metallic: f32, ior: f32, film: vec2, mu: f32) -> vec3 {
+    let bare = mix(vec3(sq((ior - 1) / (ior + 1))), albedo, metallic);
+    if film.x <= 0 { return bare; }
+    let m = clamp(mu, 0.05, 1);
+    let graze = pow(1 - m, 5);
+    return saturate((underFilm(bare, film.x, film.y, m) - graze) / (1 - graze));
+}
+
+// --- the sky ---------------------------------------------------------------------------------------------------------
+
+/* How much of the sky is its zenith, over a surface that faces ny up; the rest of what is over it is horizon. */
+fn zenithOver(ny: f32) -> f32 {
+    return pow(max((1 + ny) / 2, 1e-9), 1.45) * (0.95 - 0.2 * ny + 0.15 * ny * ny);
+}
+
+/* The sky as a white matt surface shows it: averaged over the half it faces. */
+fn skyOver(n: vec3, zenith: vec3, horizon: vec3, ground: vec3) -> vec3 {
+    let up = (1 + n.y) / 2;
+    let high = zenithOver(n.y);
+    return ground * (1 - up) + horizon * max(up - high, 0) + zenith * high;
+}
+
+/* The sky along d, as a mirror of this roughness sees it; 0 is the sky itself. */
+fn skyAlong(d: vec3, roughness: f32, zenith: vec3, horizon: vec3, ground: vec3) -> vec3 {
+    let r = saturate(roughness);
+    let wide = max(0.01, 1.2 * pow(r, 1.4));
+    let up = smoothstep(-wide, wide, d.y);
+    let y = max(d.y, 0);
+    let high = min((y * y + 0.2 * wide * wide) / (y + 0.447 * wide), 1);
+    let left = 1 - high;
+    let sharp = mix(ground, mix(zenith, horizon, left * left * left), up);
+    return mix(sharp, skyOver(d, zenith, horizon, ground), r * sqrt(r));
+}
+
+// --- tests -----------------------------------------------------------------------------------------------------------
+
+const RINGS = 32;
+const MANY = 64;           // for what is sharp where nobody knows
+
+fn eye(mu: f32) -> vec3 {
+    return vec3(sqrt(1 - mu * mu), 0, mu);
+}
+
+/* One of `many` rings of as many directions over the half about z, spread as a matt surface weighs them. */
+fn spread(ring: i32, spoke: i32, many: i32) -> vec3 {
+    let u = (f32(ring) + 0.5) / f32(many);
+    let turn = 2 * PI * (f32(spoke) + 0.5) / f32(many);
+    return vec3(sqrt(u) * cos(turn), sqrt(u) * sin(turn), sqrt(1 - u));
+}
+
+/* What highlight() sends in all under even light, by adding it up where it is: about the bumps' own normals. */
+fn addedUp(mu: f32, straight: vec3, roughness: f32) -> vec3 {
+    let a = sq(max(roughness, SHARPEST));
+    let v = eye(mu);
+    var sum = vec3(0);
+    for ring in 0..RINGS {
+        for spoke in 0..RINGS {
+            let u = (f32(ring) + 0.5) / f32(RINGS);
+            let turn = 2 * PI * (f32(spoke) + 0.5) / f32(RINGS);
+            let cos2 = (1 - u) / (1 + (a * a - 1) * u);
+            let h = vec3(sqrt(1 - cos2) * cos(turn), sqrt(1 - cos2) * sin(turn), sqrt(cos2));
+            let vh = dot(v, h);
+            if vh <= 0 { continue; }
+            let l = 2 * vh * h - v;
+            let dense = sq(a / (1 - cos2 + cos2 * a * a)) * h.z / (4 * vh);   // times pi
+            sum += highlight(vec3(0, 0, 1), v, l, straight, roughness) / dense;
+        }
+    }
+    return sum / f32(RINGS * RINGS);
+}
+
+fn plain(albedo: vec3, straight: vec3, roughness: f32, metallic: f32, coat: vec2, mu: f32) -> Surface {
+    return Surface(normal: vec3(0, 0, 1), smooth: vec3(0, 0, 1), view: eye(mu), albedo: albedo, straight: straight,
+        roughness: roughness, metallic: metallic, coat: coat);
+}
+
+test "a white mirror sends on all of an even light, however rough" for mu in 0.1..1.0, roughness in 0.05..1.0 samples 200 {
+    let sent = addedUp(mu, vec3(1), roughness).x;
+    assert sent < 1.03;
+    assert sent > 0.95;
+}
+
+test "the fit is what the highlight adds up to" for mu in 0.1..1.0, roughness in 0.05..1.0, straight in vec3(0.02)..vec3(1) samples 200 {
+    let sent = addedUp(mu, straight, roughness);
+    let fit = mirrored(straight, mu, roughness);
+    assert abs(sent.x - fit.x) < 0.03 && abs(sent.y - fit.y) < 0.03 && abs(sent.z - fit.z) < 0.03;
+    agree fit within 1e-4;
+}
+
+test "no surface sends more than reaches it, and a white one nearly all" for mu in 0.15..1.0, roughness in 0.35..1.0, metal in 0..2, coat in vec2(0, 0.35)..vec2(1, 1) samples 200 {
+    let s = plain(vec3(1), mix(vec3(PLAIN), vec3(1), f32(metal)), roughness, f32(metal), coat, mu);
+    var sum = 0.0;
+    for ring in 0..MANY {
+        for spoke in 0..MANY {
+            let l = spread(ring, spoke, MANY);
+            sum += lit(s, l).x / l.z;
+        }
+    }
+    sum /= f32(MANY * MANY);
+    let around = litAround(s, vec3(1), vec3(1), vec3(1)).x;
+    assert sum < 1.02;
+    assert sum > 0.94;
+    assert around <= 1.0001;
+    assert around > 0.95;
+    // One light at a time or all at once, it is the same surface.
+    assert abs(sum - around) < 0.04;
+}
+
+test "light and eye may change places in a highlight" for a in vec3(-1, -1, 0.1)..vec3(1), b in vec3(-1, -1, 0.1)..vec3(1), roughness in 0.2..1.0 {
+    let n = vec3(0, 0, 1);
+    let v = normalize(a);
+    let l = normalize(b);
+    // For what reflects nothing twice: the bounces put back go by the eye alone.
+    let there = highlight(n, v, l, vec3(0), roughness).x / l.z;
+    let back = highlight(n, l, v, vec3(0), roughness).x / v.z;
+    assert abs(there - back) <= 1e-3 * (there + back) + 1e-6;
+}
+
+test "a sharp highlight stays finite and the same on both" for mu in 0.02..1.0, off in vec3(-0.05)..vec3(0.05), roughness in 0.0..0.3 {
+    let v = eye(mu);
+    let l = normalize(vec3(-v.x, -v.y, v.z) + off);
+    let h = highlight(vec3(0, 0, 1), v, l, vec3(1), roughness);
+    assert h.x >= 0 && h.x < 1e7;
+    agree log(1 + h.x) within 2e-2;
+}
+
+test "no film is no change, and a film never more than all" for straight in vec3(0.02)..vec3(1), thick in 0.0..1200.0, film in 1.2..2.2, mu in 0.05..1.0 {
+    let bare = straightOn(straight, 1, 1.5, vec2(0, film), mu);
+    assert bare.x == straight.x;
+    let some = straightOn(straight, 1, 1.5, vec2(thick, film), mu);
+    assert some.x >= 0 && some.x <= 1 && some.y >= 0 && some.y <= 1 && some.z >= 0 && some.z <= 1;
+    // One too thin to matter: the surface, as an exact mirror at that angle.
+    let thin = underFilm(straight, 0, film, mu);
+    let fresnel = straight + (1 - straight) * pow(1 - mu, 5);
+    assert abs(thin.x - fresnel.x) < 1e-5 && abs(thin.y - fresnel.y) < 1e-5 && abs(thin.z - fresnel.z) < 1e-5;
+    agree some within 2e-2;
+}
+
+test "a film has colours, and they turn with the eye" for mu in 0.3..1.0 {
+    let thick = underFilm(vec3(PLAIN), 500, 1.33, mu);
+    let other = underFilm(vec3(PLAIN), 320, 1.33, mu);
+    assert length(thick - other) > 0.004;
+    let on = underFilm(vec3(PLAIN), 500, 1.33, 1);
+    assert mu > 0.8 || length(thick - on) > 0.004;
+}
+
+test "the sky over a matt surface is the sky added up" for n in vec3(-1)..vec3(1), zenith in vec3(0)..vec3(1), ground in 0.0..1.0 samples 200 {
+    let up = normalize(n + vec3(1e-3, 0, 0));
+    let side = normalize(cross(up, if abs(up.y) < 0.9 { vec3(0, 1, 0) } else { vec3(1, 0, 0) }));
+    let other = cross(up, side);
+    var sum = vec3(0);
+    for ring in 0..RINGS {
+        for spoke in 0..RINGS {
+            let l = spread(ring, spoke, RINGS);
+            sum += skyAlong(l.x * side + l.y * other + l.z * up, 0, zenith, vec3(1), vec3(ground));
+        }
+    }
+    sum /= f32(RINGS * RINGS);
+    let fit = skyOver(up, zenith, vec3(1), vec3(ground));
+    assert abs(sum.x - fit.x) < 0.03 && abs(sum.y - fit.y) < 0.03 && abs(sum.z - fit.z) < 0.03;
+}
+
+test "an even sky is even to every mirror" for d in vec3(-1)..vec3(1), roughness in 0.0..1.0 {
+    let along = normalize(d + vec3(1e-3, 0, 0));
+    let c = skyAlong(along, roughness, vec3(0.5), vec3(0.5), vec3(0.5));
+    assert abs(c.x - 0.5) < 1e-3;
+    agree skyAlong(along, roughness, vec3(0.1, 0.2, 0.9), vec3(0.8), vec3(0.1)) within 1e-4;
+}

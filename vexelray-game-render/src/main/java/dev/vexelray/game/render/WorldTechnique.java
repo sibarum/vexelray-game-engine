@@ -3,7 +3,6 @@ package dev.vexelray.game.render;
 import dev.supirvast.vastir.shader.Shaders;
 import dev.supirvast.vulkan.Vk;
 import dev.supirvast.vulkan.VulkanDevice;
-import dev.vexelray.canvas.Color;
 import dev.vexelray.diag.Diagnostics;
 import dev.vexelray.engine.FrameContext;
 import dev.vexelray.engine.RenderTechnique;
@@ -43,20 +42,16 @@ public final class WorldTechnique implements RenderTechnique {
 
     /**
      * @param tables put together for {@code shader}'s composition; uploaded once
-     * @param sky    linear, what a ray that meets nothing sees, before the composites; its alpha is not read
      * @param camera the placement, as {@link Camera#write} writes it, read in every frame. Numbers that are all 0, as a
      *               pane's are before they are first set, are no turn at the origin
      */
-    public WorldTechnique(WorldShader shader, WorldTables tables, Color sky, Camera.Numbers camera) {
+    public WorldTechnique(WorldShader shader, WorldTables tables, Camera.Numbers camera) {
         this.shader = Objects.requireNonNull(shader, "shader");
         this.tables = Objects.requireNonNull(tables, "tables");
         this.camera = Objects.requireNonNull(camera, "camera");
         push[WorldShader.ENVIRONMENT] = tables.environment();
         push[WorldShader.OBJECTS_AT] = tables.objectsAt();
         push[WorldShader.OBJECTS] = tables.objects();
-        push[WorldShader.SKY] = sky.r();
-        push[WorldShader.SKY + 1] = sky.g();
-        push[WorldShader.SKY + 2] = sky.b();
     }
 
     @Override

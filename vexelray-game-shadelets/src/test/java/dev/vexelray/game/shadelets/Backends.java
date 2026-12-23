@@ -24,6 +24,7 @@ import static dev.vexelray.ir.Ir.add;
 import static dev.vexelray.ir.Ir.i;
 import static dev.vexelray.ir.Ir.mul;
 import static dev.vexelray.ir.Ir.toInt;
+import static dev.vexelray.ir.Ir.v2;
 import static dev.vexelray.ir.Ir.v3;
 import static dev.vexelray.ir.Ir.v4;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,7 +59,10 @@ public final class Backends {
         List<Expr> arguments = new ArrayList<>();
         int at = 0;
         for (Type type : function.signature().parameterTypes()) {
-            if (type.equals(Ir.V3)) {
+            if (type.equals(Ir.V2)) {
+                arguments.add(v2(row(stride, at), row(stride, at + 1)));
+                at += 2;
+            } else if (type.equals(Ir.V3)) {
                 arguments.add(v3(row(stride, at), row(stride, at + 1), row(stride, at + 2)));
                 at += 3;
             } else if (type.equals(Ir.V4)) {

@@ -2,12 +2,12 @@ package dev.vexelray.game.shadelets;
 
 import dev.supirvast.vastir.core.BinaryOp;
 import dev.supirvast.vastir.core.Expr;
+import dev.supirvast.vastir.core.Function;
 import dev.supirvast.vastir.core.Region;
 import dev.supirvast.vastir.core.Statement;
 import dev.vexelray.canvas.shadelet.StyleLayout;
 import dev.vexelray.canvas.shadelet.StyleView;
 import dev.vexelray.shader.Bindings;
-import dev.vexelray.shader.ShadingPoint;
 
 import java.util.List;
 import java.util.function.BiFunction;
@@ -17,7 +17,6 @@ import static dev.vexelray.ir.Ir.abs;
 import static dev.vexelray.ir.Ir.add;
 import static dev.vexelray.ir.Ir.broadcast;
 import static dev.vexelray.ir.Ir.div;
-import static dev.vexelray.ir.Ir.dot;
 import static dev.vexelray.ir.Ir.f;
 import static dev.vexelray.ir.Ir.length;
 import static dev.vexelray.ir.Ir.max;
@@ -28,6 +27,7 @@ import static dev.vexelray.ir.Ir.neg;
 import static dev.vexelray.ir.Ir.scale;
 import static dev.vexelray.ir.Ir.sqrt;
 import static dev.vexelray.ir.Ir.sub;
+import static dev.vexelray.ir.Ir.v2;
 import static dev.vexelray.ir.Ir.v3;
 import static dev.vexelray.ir.Ir.v4;
 import static dev.vexelray.ir.Ir.w;
@@ -37,7 +37,7 @@ import static dev.vexelray.ir.Ir.xz;
 import static dev.vexelray.ir.Ir.y;
 import static dev.vexelray.ir.Ir.z;
 
-/** The shadelets every world starts from: two solids, what can be done to a shape, a plain material, light and air. */
+/** The shadelets every world starts from: two solids, what can be done to a shape, materials, a sky, light and air. */
 public final class CoreWorld {
 
     private CoreWorld() {
@@ -150,21 +150,65 @@ public final class CoreWorld {
         }
     };
 
+    /** {@link FinishStyle}. */
+    public static final WorldShadelet.Material FINISH = material("finish", FinishStyleLayout.LAYOUT, (surface, style) ->
+            Region.of(new Statement.Assign(surface.roughness(), style.scalar("roughness")),
+                    new Statement.Assign(surface.metallic(), style.scalar("metallic")),
+                    new Statement.Assign(surface.ior(), style.scalar("ior"))));
+
+    /** {@link CoatStyle}. */
+    public static final WorldShadelet.Material COAT = material("coat", CoatStyleLayout.LAYOUT, (surface, style) ->
+            Region.of(new Statement.Assign(surface.coat(), v2(style.scalar("amount"), style.scalar("roughness")))));
+
+    /** {@link FilmStyle}. */
+    public static final WorldShadelet.Material FILM = material("film", FilmStyleLayout.LAYOUT, (surface, style) ->
+            Region.of(new Statement.Assign(surface.film(), v2(style.scalar("thickness"), style.scalar("ior")))));
+
+    // --- sky ---
+
+    /** {@link SkyStyle}. */
+    public static final WorldShadelet.Sky SKY = new WorldShadelet.Sky() {
+        @Override
+        public String name() {
+            return "sky";
+        }
+
+        @Override
+        public StyleLayout style() {
+            return SkyStyleLayout.LAYOUT;
+        }
+
+        @Override
+        public List<Function> helpers() {
+            return Lighting.CODE.with("skyAlong");
+        }
+
+        @Override
+        public Expr along(Expr direction, Expr roughness, StyleView style) {
+            return Lighting.call("skyAlong", direction, roughness, xyz(style.vector("zenith")),
+                    xyz(style.vector("horizon")), xyz(style.vector("ground")));
+        }
+
+        @Override
+        public Expr over(Expr normal, StyleView style) {
+            return Lighting.call("skyOver", normal, xyz(style.vector("zenith")), xyz(style.vector("horizon")),
+                    xyz(style.vector("ground")));
+        }
+    };
+
     // --- lights ---
 
     /**
-     * {@link SunStyle}: Lambert's diffuse light, which reads neither roughness nor metal. Its direction is in the table,
-     * so a day passes without a recompile.
+     * {@link SunStyle}, on all a surface is: its highlight, its coat and what is matt of it. Its direction is in the table, so
+     * a day passes without a recompile.
      */
-    public static final WorldShadelet.Light SUN = light("sun", SunStyleLayout.LAYOUT, (point, style) -> {
-        Expr toward = Expr.MathCall.normalize(v3(style.scalar("x"), style.scalar("y"), style.scalar("z")));
-        Expr facing = max(dot(point.normal(), toward), f(0.0));
-        return scale(mul(point.albedo(), xyz(style.vector("colour"))), mul(facing, style.scalar("intensity")));
-    });
+    public static final WorldShadelet.Light SUN = light("sun", SunStyleLayout.LAYOUT, (at, style) ->
+            scale(mul(at.lit(Expr.MathCall.normalize(v3(style.scalar("x"), style.scalar("y"), style.scalar("z")))),
+                    xyz(style.vector("colour"))), style.scalar("intensity")));
 
-    /** {@link AmbientStyle}. */
-    public static final WorldShadelet.Light AMBIENT = light("ambient", AmbientStyleLayout.LAYOUT, (point, style) ->
-            mul(point.albedo(), xyz(style.vector("colour"))));
+    /** {@link AmbientStyle}. For a world with no sky, or over one that is too dark. */
+    public static final WorldShadelet.Light AMBIENT = light("ambient", AmbientStyleLayout.LAYOUT, (at, style) ->
+            at.litEvenly(xyz(style.vector("colour"))));
 
     // --- composites ---
 
@@ -208,7 +252,8 @@ public final class CoreWorld {
 
     /** All of them. */
     public static final List<WorldShadelet> ALL =
-            List.of(SPHERE, BOX, FULL, MOVE, FOLD, TWIST, ROUND, SOLID, RELIEF, SUN, AMBIENT, FOG, TONE);
+            List.of(SPHERE, BOX, FULL, MOVE, FOLD, TWIST, ROUND, SOLID, FINISH, COAT, FILM, RELIEF, SKY,
+                    SUN, AMBIENT, FOG, TONE);
 
     /** A composition of {@link #ALL}, for a game to add its own to. */
     public static WorldComposition composition() {
@@ -267,8 +312,28 @@ public final class CoreWorld {
         };
     }
 
+    private static WorldShadelet.Material material(String name, StyleLayout layout,
+                                                   BiFunction<WorldShadelet.SurfaceVars, StyleView, Region> code) {
+        return new WorldShadelet.Material() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public StyleLayout style() {
+                return layout;
+            }
+
+            @Override
+            public Region apply(WorldShadelet.MaterialPoint at, StyleView style, WorldShadelet.SurfaceVars surface) {
+                return code.apply(surface, style);
+            }
+        };
+    }
+
     private static WorldShadelet.Light light(String name, StyleLayout layout,
-                                             BiFunction<ShadingPoint, StyleView, Expr> code) {
+                                             BiFunction<WorldShadelet.LitPoint, StyleView, Expr> code) {
         return new WorldShadelet.Light() {
             @Override
             public String name() {
@@ -281,8 +346,8 @@ public final class CoreWorld {
             }
 
             @Override
-            public Expr radiance(ShadingPoint point, StyleView style, Bindings bindings) {
-                return code.apply(point, style);
+            public Expr radiance(WorldShadelet.LitPoint at, StyleView style, Bindings bindings) {
+                return code.apply(at, style);
             }
         };
     }

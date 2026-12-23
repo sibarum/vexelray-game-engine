@@ -13,6 +13,7 @@ import dev.supirvast.vastir.core.PushConstants;
 import dev.supirvast.vastir.core.Region;
 import dev.supirvast.vastir.core.ShaderStage;
 import dev.supirvast.vastir.core.Statement;
+import dev.supirvast.vastir.shader.ContentHash;
 import dev.supirvast.vastir.shader.ShaderSource;
 import dev.supirvast.vastir.type.Type;
 import dev.vexelray.game.shadelets.WorldComposition;
@@ -61,9 +62,6 @@ import static dev.vexelray.ir.Ir.z;
  */
 public abstract class WorldShader implements ShaderSource {
 
-    /** Moved when the code here changes what it reads or draws, so an old compiled shader is not found. */
-    private static final String REVISION = "march-2";
-
     /** The world's tables, in the technique's own set 0. */
     static final Buffer TABLES = new Buffer("worldTables", 0, 0, F32);
 
@@ -74,15 +72,16 @@ public abstract class WorldShader implements ShaderSource {
     static final int ENVIRONMENT = PIXEL + 1;
     static final int OBJECTS_AT = ENVIRONMENT + 1;
     static final int OBJECTS = OBJECTS_AT + 1;
-    static final int SKY = OBJECTS + 1;
-    static final int PUSH_FLOATS = SKY + 3;
+    static final int PUSH_FLOATS = OBJECTS + 1;
 
     private static final List<String> MEMBERS = List.of("s", "yz", "zx", "xy", "eyeX", "eyeY", "eyeZ", "aspect", "pixel",
-            "environment", "objectsAt", "objects", "skyR", "skyG", "skyB");
+            "environment", "objectsAt", "objects");
 
     private final WorldComposition composition;
     private final Lens lens;
     private final March march;
+    private CoreModule module;
+    private String name;
 
     protected WorldShader(WorldComposition composition, Lens lens, March march) {
         this.composition = Objects.requireNonNull(composition, "composition");
@@ -103,18 +102,24 @@ public abstract class WorldShader implements ShaderSource {
         return march;
     }
 
-    /** Names everything the code was made from, so SPIR-V compiled for another world is never loaded for this one. */
+    /** By the code itself, so SPIR-V compiled from any other is never loaded for it: nobody has a revision to move. */
     @Override
-    public final String name() {
-        long hash = composition.manifest().hash();
-        for (char c : (REVISION + lens + march).toCharArray()) {
-            hash = (hash ^ c) * 0x100000001b3L;
+    public final synchronized String name() {
+        if (name == null) {
+            name = "world.frag." + ContentHash.of(module(), target());
         }
-        return "world.frag." + Long.toHexString(hash);
+        return name;
     }
 
     @Override
-    public final CoreModule module() {
+    public final synchronized CoreModule module() {
+        if (module == null) {
+            module = build();
+        }
+        return module;
+    }
+
+    private CoreModule build() {
         WorldComposition.Functions world = composition.functions(TABLES);
         PushConstants pc = new PushConstants(MEMBERS.stream().map(m -> new PushConstants.Member(m, F32)).toList());
         InterfaceVar uv = InterfaceVar.input("vUv", 0, V2);
@@ -182,7 +187,7 @@ public abstract class WorldShader implements ShaderSource {
                         lens.clipDepth().write(read(t), cosForward)),
                 Region.of(
                         set(colour, new Expr.Call(world.composite(), List.of(
-                                v3(pc.read(SKY), pc.read(SKY + 1), pc.read(SKY + 2)), along, f(far), environment))),
+                                new Expr.Call(world.skyAt(), List.of(environment, along, f(0.0))), along, f(far), environment))),
                         lens.clipDepth().missed())));
         body.add(new Statement.InterfaceWrite(fragColor, v4(encoded(x(read(colour))), encoded(y(read(colour))),
                 encoded(z(read(colour))), f(1.0))));

@@ -177,8 +177,9 @@ world gets the same shape in three dimensions:
 | --- | --- | --- |
 | source | `vec2(distance, reach)` to an edge | distance to a surface, and its **step factor**: how far a march may trust it |
 | modifier | reshapes a distance | domain operations: fold, repeat, twist, smooth union, displacement |
-| painter | premultiplied colour | **material**: albedo, roughness, metal, emission, from the point and the trap values its source left |
-| — | — | **light**: `vexelray-shader`'s `Shading`, or `vastir-pbr`'s `PbrShader`, per the composition |
+| painter | premultiplied colour | **material**: albedo, roughness, metal, refraction, emission, coat, film, relief, from the point and the trap values its source left |
+| — | — | **sky**: what is all around, seen by a ray that meets nothing and by every mirror, blurred as the mirror is rough |
+| — | — | **light**: what falls on a surface; the surface itself, one principled model, is `light.svl` |
 | composite | layers | fog, volume, glow along the ray, tone |
 
 As on the canvas:
@@ -683,6 +684,10 @@ Each step ends in a test or a picture. The first two need no device.
       away. That gem took `March.trust`: a picture may move by more of an estimate than is proved, a body never does.
       A cut face may have **relief from the fractal's own field** (`ReliefStyle`): its traps are a height, and their
       slope at that very point leans the normal it is lit by.
+      **A surface is lit whole, 2026-12-23**: `light.svl`, in the shader language, has GGX with its lost bounces put back,
+      metal, a clear coat (`CoatStyle`, which lies flat over relief) and a thin film (`FilmStyle`), and a sky
+      (`SkyStyle`) it mirrors. Its tests add the light up: no surface sends on more than reaches it, a white one nearly
+      all, at any roughness, on the CPU and the GPU. It costs the demo's frames less than 0.3 ms.
    2. **On the surface only.** The fractal evaluated where the shape's surface is and nowhere else, no march: inlay,
       etching, cross-sections, and what a carved object is far off. Filtered by the pixel's footprint
       (`vexelray-fields-fractal`'s `Coverage`), and compared with part 1 on the same objects, look and cost.

@@ -134,6 +134,17 @@
                 <artifactId>vastir-pbr</artifactId>
                 <version>${supirvast.version}</version>
             </dependency>
+            <!-- The shader language, and what runs the tests written in it. -->
+            <dependency>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>vastir-lang</artifactId>
+                <version>${supirvast.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>vastir-lang-testing</artifactId>
+                <version>${supirvast.version}</version>
+            </dependency>
             <dependency>
                 <groupId>dev.supirvast</groupId>
                 <artifactId>vast</artifactId>

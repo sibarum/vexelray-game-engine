@@ -9,8 +9,6 @@ import dev.vexelray.game.fractal.Twin;
 import dev.vexelray.game.math.Motor;
 import dev.vexelray.game.math.Rotor;
 import dev.vexelray.game.math.Vec;
-import dev.vexelray.game.shadelets.AmbientStyle;
-import dev.vexelray.game.shadelets.AmbientStyleLayout;
 import dev.vexelray.game.shadelets.CoreWorld;
 import dev.vexelray.game.shadelets.Environment;
 import dev.vexelray.game.shadelets.FullStyle;
@@ -24,11 +22,15 @@ import dev.vexelray.game.shadelets.SphereStyle;
 import dev.vexelray.game.shadelets.SphereStyleLayout;
 import dev.vexelray.game.shadelets.SunStyle;
 import dev.vexelray.game.shadelets.SunStyleLayout;
+import dev.vexelray.game.shadelets.SkyStyle;
+import dev.vexelray.game.shadelets.SkyStyleLayout;
 import dev.vexelray.game.shadelets.WorldComposition;
 import dev.vexelray.game.shadelets.WorldLook;
+import dev.vexelray.game.shadelets.WorldShadelet;
 import dev.vexelray.game.shadelets.WorldTables;
 import dev.vexelray.shader.ClipDepth;
 import dev.vexelray.shader.Lens;
+import dev.vexelray.shader.Shadings;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -45,7 +47,8 @@ class ShellTechniqueTest {
     private static final int W = 900;
     private static final int H = 600;
     private static final Lens LENS = new Lens(1.3, new ClipDepth(0.05, 40));
-    private static final WorldComposition COMPOSITION = CoreWorld.composition().with(Fractals.ALL);
+    private static final WorldComposition COMPOSITION = CoreWorld.composition().with(Fractals.ALL)
+            .with(List.of(WorldShadelet.Light.of(Shadings.unlit())));
     private static final WorldShader MARCH = new WorldShader(COMPOSITION, LENS, March.DEFAULT) {
     };
     private static final ShellShader SHELLS = new ShellShader(COMPOSITION, LENS, March.DEFAULT) {
@@ -68,7 +71,7 @@ class ShellTechniqueTest {
     private static final int CARVED_ONE = 0;
 
     /** A carved ball, a plain solid that stands into it, and a marched ball between them and in both. */
-    private static WorldTables scene(boolean shelled, int[] names) {
+    private static WorldTables scene(boolean shelled, boolean lit, int[] names) {
         WorldTables.Builder world = WorldTables.of(COMPOSITION);
         Shell ball = Shell.ball(1, 3);
         Shell block = Shell.box(0.4f, 0.8f, 0.3f).turned(Rotor.turn(Vec.X, Vec.Z, 0.5));
@@ -82,18 +85,21 @@ class ShellTechniqueTest {
         }
         world.add(WorldLook.of(SphereStyleLayout.use("sphere", new SphereStyle(1)), flat(0.2f, 0.3f, 0.9f)),
                 0.9f, 0.7f, -0.6f, 0.5f);
-        world.environment(new Environment(
-                List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.WHITE, 2)),
-                        AmbientStyleLayout.use("ambient", new AmbientStyle(Color.rgb(0.1f, 0.1f, 0.1f)))), List.of()));
+        world.environment(new Environment(SKY,
+                lit ? List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.WHITE, 2)))
+                        : List.of(Look.Use.of("shading:" + Shadings.unlit().id())), List.of()));
         return world.build();
     }
 
-    private static final Color SKY = Color.rgb(0.3f, 0.3f, 0.6f);
+    private static final Look.Use SKY = SkyStyleLayout.use("sky", SkyStyle.even(Color.rgb(0.3f, 0.3f, 0.6f)));
 
     private static Pictures.Picture drawn(boolean shelled, boolean shellsFirst, Vec eye, Vec at) {
-        WorldTables tables = scene(shelled, new int[1]);
+        return drawn(scene(shelled, true, new int[1]), shellsFirst, eye, at);
+    }
+
+    private static Pictures.Picture drawn(WorldTables tables, boolean shellsFirst, Vec eye, Vec at) {
         Camera.Numbers camera = numbers(eye, at);
-        WorldTechnique march = new WorldTechnique(MARCH, tables, SKY, camera);
+        WorldTechnique march = new WorldTechnique(MARCH, tables, camera);
         ShellTechnique shells = new ShellTechnique(SHELLS, tables, camera);
         return shellsFirst ? Pictures.draw(W, H, shells, march) : Pictures.draw(W, H, march, shells);
     }
@@ -158,8 +164,9 @@ private static double unlike(String what, Pictures.Picture a, Pictures.Picture b
     @Test
     void cutFacesAndTheInsideHaveTheirOwnMaterials() {
         int[] names = new int[1];
-        WorldTables tables = scene(true, names);
-        Pictures.Picture picture = drawn(true, false, OUTSIDE, MIDDLE);
+        // In its own colours, unlit: a highlight has none.
+        WorldTables tables = scene(true, false, names);
+        Pictures.Picture picture = drawn(tables, false, OUTSIDE, MIDDLE);
         Twin twin = new Twin(COMPOSITION);
         twin.tables(tables.floats());
         Camera camera = new Camera(Motor.looking(OUTSIDE, MIDDLE, new Vec(0.3f, 1, 0.1f)), LENS);

@@ -16,8 +16,8 @@ import java.util.Map;
  *
  * <p>A look is written the first time it is asked for and never again, so its offset lasts. <b>What a missing shadelet
  * does depends on what it was for.</b> A look whose source or modifier the shader does not have is refused: without it
- * the object would be another shape, and the world stands on, picks and collides with shapes. A missing material, light
- * or composite is left out and said once through {@link Diagnostics#dropped}, as the canvas does with its painters.
+ * the object would be another shape, and the world stands on, picks and collides with shapes. A missing material, sky,
+ * light or composite is left out and said once through {@link Diagnostics#dropped}, as the canvas does with its painters.
  */
 public final class WorldTable {
 
@@ -66,11 +66,16 @@ public final class WorldTable {
         if (known != null) {
             return known;
         }
+        List<Part> sky = environment.sky() == null ? List.of()
+                : optional(List.of(environment.sky()), WorldManifest.Role.SKY);
         List<Part> lights = optional(environment.lights(), WorldManifest.Role.LIGHT);
         List<Part> composites = optional(environment.composites(), WorldManifest.Role.COMPOSITE);
+        int[] skyStyle = styles(sky);
         int[] lightStyles = styles(lights);
         int[] compositeStyles = styles(composites);
         int offset = size;
+        put(sky.isEmpty() ? WorldComposition.NO_SKY : sky.getFirst().entry.id());
+        put(sky.isEmpty() ? 0 : skyStyle[0]);
         putWorld(lights, lightStyles);
         putWorld(composites, compositeStyles);
         environments.put(environment, offset);
@@ -78,35 +83,35 @@ public final class WorldTable {
         return offset;
     }
 
-/** The shell's offset, adding it the first time it is seen. */
-public int shell(Shell shell) {
-    Integer known = shells.get(shell);
-    if (known != null) {
-        return known;
+    /** The shell's offset, adding it the first time it is seen. */
+    public int shell(Shell shell) {
+        Integer known = shells.get(shell);
+        if (known != null) {
+            return known;
+        }
+        int offset = size;
+        put(shell.faces().size());
+        for (Shell.Face face : shell.faces()) {
+            Shell.Plane plane = face.plane();
+            put(plane.normal().x());
+            put(plane.normal().y());
+            put(plane.normal().z());
+            put(plane.distance());
+        }
+        shells.put(shell, offset);
+        version++;
+        return offset;
     }
-    int offset = size;
-    put(shell.faces().size());
-    for (Shell.Face face : shell.faces()) {
-        Shell.Plane plane = face.plane();
-        put(plane.normal().x());
-        put(plane.normal().y());
-        put(plane.normal().z());
-        put(plane.distance());
+
+    /** {@link #record(WorldLook, float, float, float, float, float...)}, of an object cut to {@code shell}. */
+    public float[] record(WorldLook look, Shell shell, float x, float y, float z, float scale, float... instance) {
+        float[] out = record(look, x, y, z, scale, instance);
+        out[5] = shell(shell);
+        return out;
     }
-    shells.put(shell, offset);
-    version++;
-    return offset;
-}
 
-/** {@link #record(WorldLook, float, float, float, float, float...)}, of an object cut to {@code shell}. */
-public float[] record(WorldLook look, Shell shell, float x, float y, float z, float scale, float... instance) {
-    float[] out = record(look, x, y, z, scale, instance);
-    out[5] = shell(shell);
-    return out;
-}
-
-/**
- * An object's record, for its host to put at {@link #RECORDS_BASE} or above; the offset it goes to is the object's
+    /**
+     * An object's record, for its host to put at {@link #RECORDS_BASE} or above; the offset it goes to is the object's
      * name in the shader.
      *
      * @param scale    how large, evenly on every axis; above 0

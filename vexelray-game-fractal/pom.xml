@@ -32,6 +32,16 @@
             <groupId>dev.supirvast</groupId>
             <artifactId>vast</artifactId>
         </dependency>
+        <!-- What the distances are written in: fractals.svl. -->
+        <dependency>
+            <groupId>dev.supirvast</groupId>
+            <artifactId>vastir-lang</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>dev.supirvast</groupId>
+            <artifactId>vastir-lang-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- Its harness: the same function on the CPU and the GPU. -->
         <dependency>
             <groupId>dev.vexelray.game</groupId>
@@ -62,6 +72,11 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+            </plugin>
+            <!-- Checks fractals.svl, so that a mistake in it fails here at its line. -->
+            <plugin>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>supirvast-maven-plugin</artifactId>
             </plugin>
         </plugins>
     </build>

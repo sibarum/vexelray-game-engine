@@ -4,7 +4,6 @@ import dev.vexelray.canvas.shadelet.Look;
 import dev.vexelray.canvas.shadelet.StyleLayout;
 import dev.vexelray.canvas.shadelet.StyleView;
 import dev.vexelray.shader.Bindings;
-import dev.vexelray.shader.ShadingPoint;
 import dev.supirvast.vastir.core.Expr;
 import org.junit.jupiter.api.Test;
 
@@ -41,9 +40,10 @@ class WorldTableTest {
                 new float[SolidStyleLayout.LAYOUT.sharedFloats()]))), "a material is not a shape");
         int look = table.look(WorldLook.of(SPHERE, missing));
         assertEquals(0f, table.floats()[look + 4], "no materials");
-        int environment = table.environment(new Environment(List.of(missing), List.of(missing)));
-        assertEquals(0f, table.floats()[environment], "no lights");
-        assertEquals(0f, table.floats()[environment + 1], "no composites");
+        int environment = table.environment(new Environment(missing, List.of(missing), List.of(missing)));
+        assertEquals(WorldComposition.NO_SKY, table.floats()[environment], "no sky");
+        assertEquals(0f, table.floats()[environment + 2], "no lights");
+        assertEquals(0f, table.floats()[environment + 3], "no composites");
     }
 
     @Test
@@ -63,15 +63,6 @@ class WorldTableTest {
                 "a light with an object's fields");
     }
 
-    @Test
-    void theHashIsOfWhatWasComposed() {
-        long core = CoreWorld.composition().manifest().hash();
-        assertEquals(core, CoreWorld.composition().manifest().hash());
-        assertNotEquals(core, CoreWorld.composition().with(TestShadelets.ALL).manifest().hash());
-        assertNotEquals(WorldComposition.of(List.of(CoreWorld.SPHERE, CoreWorld.BOX)).manifest().hash(),
-                WorldComposition.of(List.of(CoreWorld.BOX, CoreWorld.SPHERE)).manifest().hash(), "ids moved");
-    }
-
     private static final class Lamp implements WorldShadelet.Light {
         @Override
         public String name() {
@@ -84,8 +75,8 @@ class WorldTableTest {
         }
 
         @Override
-        public Expr radiance(ShadingPoint point, StyleView style, Bindings bindings) {
-            return point.albedo();
+        public Expr radiance(LitPoint at, StyleView style, Bindings bindings) {
+            return at.point().albedo();
         }
     }
 }

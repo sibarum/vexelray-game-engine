@@ -13,12 +13,16 @@ import dev.vexelray.game.math.Vec;
 import dev.vexelray.game.render.March;
 import dev.vexelray.game.render.ShellShader;
 import dev.vexelray.game.render.WorldShader;
-import dev.vexelray.game.shadelets.AmbientStyle;
-import dev.vexelray.game.shadelets.AmbientStyleLayout;
 import dev.vexelray.game.shadelets.BoxStyle;
 import dev.vexelray.game.shadelets.BoxStyleLayout;
+import dev.vexelray.game.shadelets.CoatStyle;
+import dev.vexelray.game.shadelets.CoatStyleLayout;
 import dev.vexelray.game.shadelets.CoreWorld;
 import dev.vexelray.game.shadelets.Environment;
+import dev.vexelray.game.shadelets.FilmStyle;
+import dev.vexelray.game.shadelets.FilmStyleLayout;
+import dev.vexelray.game.shadelets.FinishStyle;
+import dev.vexelray.game.shadelets.FinishStyleLayout;
 import dev.vexelray.game.shadelets.FogStyle;
 import dev.vexelray.game.shadelets.FogStyleLayout;
 import dev.vexelray.game.shadelets.FullStyle;
@@ -26,6 +30,8 @@ import dev.vexelray.game.shadelets.FullStyleLayout;
 import dev.vexelray.game.shadelets.ReliefStyle;
 import dev.vexelray.game.shadelets.ReliefStyleLayout;
 import dev.vexelray.game.shadelets.Shell;
+import dev.vexelray.game.shadelets.SkyStyle;
+import dev.vexelray.game.shadelets.SkyStyleLayout;
 import dev.vexelray.game.shadelets.SolidStyle;
 import dev.vexelray.game.shadelets.SolidStyleLayout;
 import dev.vexelray.game.shadelets.SunStyle;
@@ -46,8 +52,8 @@ import java.util.List;
  * largest are halls with the ground for a floor, the next are corridors a person just walks through, a step up from it,
  * and the rest are windows and grain.
  *
- * <p>In the first hall stand four things drawn through their shells: a ball and a tilted block carved from the sponge, a
- * gem cut from a Mandelbulb, and a plain polygon solid.
+ * <p>In the first hall stand four things drawn through their shells: a ball and a tilted block carved from the sponge,
+ * gold and polished stone where they are cut, a gem cut from a Mandelbulb, and a plain block of tempered steel.
  */
 final class Sponge {
 
@@ -61,8 +67,10 @@ final class Sponge {
     /** Where the ground is. A corridor's floor is at a ninth of {@link #HALF} below 0. */
     static final float GROUND = -HALF / 9 - 0.2f;
 
-    /** Linear, before fog and tone. */
-    static final Color SKY = Color.rgb(0.42f, 0.62f, 0.95f);
+    /** Linear, before tone. Far things fade into it. */
+    private static final Color HORIZON = Color.rgb(0.50f, 0.68f, 0.98f);
+    private static final SkyStyle SKY =
+            new SkyStyle(Color.rgb(0.08f, 0.24f, 0.75f), HORIZON, Color.rgb(0.15f, 0.13f, 0.09f));
 
     /** The tables, and the names of what a body stands on. */
     record Place(WorldTables tables, int[] solid) {
@@ -85,26 +93,35 @@ final class Sponge {
         int sponge = world.add(stone, 0, 0, 0, HALF);
         int ground = world.add(earth, 0, GROUND - 1, 0, 1);
 
+        // Tempered steel: a rough metal, blue and straw under the oxide the heat left on it.
         WorldLook full = WorldLook.of(FullStyleLayout.use("full", new FullStyle()),
-                SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.55f, 0.50f, 0.42f), 1, 0, 0)));
-        WorldLook marble = WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(4)),
+                SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.56f, 0.55f, 0.53f), 0.32f, 1, 0)),
+                FilmStyleLayout.use("film", new FilmStyle(75, 2.3f)));
+        // Gold where it is cut.
+        WorldLook gilded = WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(4)),
                         OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.75f, 0.22f, 0.06f),
                                 Color.rgb(0.95f, 0.62f, 0.16f), 0.75f, 0.9f, 0)))
-                .cut(SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.74f, 0.76f, 0.74f), 1, 0, 0)));
+                .cut(SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(1.00f, 0.71f, 0.29f), 0.2f, 1, 0)));
+        // Dark stone, polished.
         WorldLook slate = WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(4)),
                         OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.10f, 0.55f, 0.50f),
                                 Color.rgb(0.55f, 0.85f, 0.55f), 0.75f, 0.9f, 0)))
-                .cut(SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.13f, 0.15f, 0.20f), 1, 0, 0)));
+                .cut(SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.05f, 0.06f, 0.09f), 0.6f, 0, 0)),
+                        CoatStyleLayout.use("coat", new CoatStyle(1, 0.06f)));
+        // Its orbits in relief, iridescent, under a flat polish.
         WorldLook jewel = WorldLook.of(MandelbulbStyleLayout.use("mandelbulb", new MandelbulbStyle(8, 6)),
                         OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.70f, 0.10f, 0.35f),
                                 Color.rgb(0.95f, 0.70f, 0.30f), 0.6f, 0.9f, 0)))
                 .cut(OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.10f, 0.16f, 0.55f),
                         Color.rgb(0.75f, 0.85f, 0.95f), 0.4f, 0.9f, 0)),
-                        ReliefStyleLayout.use("relief", RELIEF));
+                        FinishStyleLayout.use("finish", new FinishStyle(0.25f, 0, 2.4f)),
+                        FilmStyleLayout.use("film", new FilmStyle(420, 1.4f)),
+                        ReliefStyleLayout.use("relief", RELIEF),
+                        CoatStyleLayout.use("coat", new CoatStyle(1, 0.05f)));
 
         // A ball is walked around, not into: a body meets its shell, whole.
         Shell round = Shell.ball(1, 4);
-        world.shelled(marble, round, -2, GROUND + 1.25f, -7.6f, 1.3f);
+        world.shelled(gilded, round, -2, GROUND + 1.25f, -7.6f, 1.3f);
         int ball = world.unseen(full, round, -2, GROUND + 1.25f, -7.6f, 1.3f);
         // The block and the gem are met as they are carved.
         Shell tilted = Shell.box(0.62f, 0.62f, 0.62f).turned(Rotor.turn(Vec.X, Vec.Y, 0.6).times(Rotor.turn(Vec.Y, Vec.Z, 0.5)));
@@ -112,10 +129,9 @@ final class Sponge {
         int gem = world.shelled(jewel, gem(), 1.9f, GROUND + 1.3f, -2.4f, 1.3f);
         int plain = world.shelled(full, Shell.box(0.45f, 0.5f, 0.45f).turned(Rotor.turn(Vec.X, Vec.Z, 0.4)),
                 -2.1f, GROUND + 0.5f, -3.4f, 1);
-        world.environment(new Environment(
-                List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.rgb(1, 0.88f, 0.70f), 3.2f)),
-                        AmbientStyleLayout.use("ambient", new AmbientStyle(Color.rgb(0.16f, 0.22f, 0.34f)))),
-                List.of(FogStyleLayout.use("fog", new FogStyle(SKY, 0.005f)),
+        world.environment(new Environment(SkyStyleLayout.use("sky", SKY),
+                List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.rgb(1, 0.88f, 0.70f), 3.2f))),
+                List.of(FogStyleLayout.use("fog", new FogStyle(HORIZON, 0.005f)),
                         ToneStyleLayout.use("tone", new ToneStyle(1.2f)))));
         return new Place(world.build(), new int[] {sponge, ground, ball, block, gem, plain});
     }

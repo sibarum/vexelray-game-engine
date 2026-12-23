@@ -62,7 +62,7 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **The field contract with vexelray-sim-physics**: its TODO's static SDF geometry (a Menger-carved tunnel system) is
       this repo's fractal CPU twin. One contract, one owner (open question 5).
 - [ ] **An object cannot turn** (game-shadelets). Its record is a position and an even scale. A turn is now a
-      game-math `Rotor`: four fields in the record and a line in `WorldComposition.toLocal`, with `CODE_REVISION` moved. Normals come from the distance, so they follow.
+      game-math `Rotor`: four fields in the record and a line in `WorldComposition.toLocal`. Normals come from the distance, so they follow.
 - [ ] **No placement part** (game-core). game-math has the motor; the part, and placing children by their `Parent` once a
       step, are not written. `Stance` (game-character) holds a position of its own until then.
 - [ ] **No icosian turns** (game-math): the exact snaps for the editor and for a fractal's folds (architecture.md,
@@ -73,8 +73,16 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **A twist trusts its `extent`** (game-shadelets). One given too small makes a march step through the surface, and
       nothing checks it. A source that said how far it reaches would let the table work it out.
 - [ ] **`Light.of(Shading)` with a style.** vexelray-shader's lights have their numbers in their code, so each is a
-      composition of its own. `CoreWorld.SUN` reads its numbers from the table but is Lambert only; a light that uses
-      roughness and metal (vastir-pbr) is wanted: the first picture is matt all over.
+      composition of its own.
+- [ ] **A mirror sees only the sky** (game-shadelets, `light.svl`). Gold in a hall of stone reflects the sky as if there were no
+      hall, and in a corridor as if it had no roof. Marching the reflected ray would show the hall; until then how open
+      a point is, asked of the distance field, would at least darken it. `skyAt` is where either goes in.
+- [ ] **No sheen, no brushed metal, no light through a solid** (game-shadelets, `light.svl`). The rest of a principled model:
+      cloth, a highlight drawn out along a grain, and glass or skin.
+- [ ] **A sharp highlight on fine relief may sparkle** (game-shadelets). Nothing widens a highlight where a pixel covers many
+      normals. Not seen in stills; not looked for in motion.
+- [ ] **A sky has no sun in it, nor clouds** (game-shadelets, `SkyStyle`). The sun is a light's alone, so it is seen in a polished
+      surface but not when looked at.
 - [ ] **How fast the CPU twin is** (game-fractal, `Twin`). Measured once on 2026-12-22, on a JVM without Graal's compiler: 0.5 us
       a question for a sphere, 2.1 for a sponge of 4 levels, 4.3 to 5.5 for a power 8 bulb of 4 and 8 iterations; a ray
       at the bulb to 0.01 takes 0.2 ms, the worst of 40 0.5. Enough for a character and some picks, not for a crowd.
@@ -101,8 +109,7 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       past the truth, but less. So a body stops a little early at a sharp edge, the more the sharper. An exact
       distance to a convex solid would cure it.
 - [ ] **Relief is only in the light** (game-shadelets, `ReliefStyle`). The face stays flat: no parallax, a straight outline, and
-      nothing for a body to feel. Etched into the shape it would need a bound on how steep a trap is. It shows least where
-      the sun is square to a face, and a light with a highlight would show it best.
+      nothing for a body to feel. Etched into the shape it would need a bound on how steep a trap is.
 - [ ] **Shells never move** (game-render, `ShellTechnique`): where each is comes from the tables, once, as
       `WorldTechnique`'s objects do.
 - [ ] **A hidden shell is still marched** (game-render, `ShellShader`). It writes its own depth, so nothing is tested before it

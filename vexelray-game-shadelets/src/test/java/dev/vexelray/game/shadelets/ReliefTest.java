@@ -6,7 +6,6 @@ import dev.vexelray.canvas.shadelet.StyleLayout;
 import dev.vexelray.canvas.shadelet.StyleView;
 import dev.vexelray.ir.Ir;
 import dev.vexelray.shader.Bindings;
-import dev.vexelray.shader.ShadingPoint;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -42,8 +41,8 @@ class ReliefTest {
         }
 
         @Override
-        public Expr radiance(ShadingPoint point, StyleView style, Bindings bindings) {
-            return point.normal();
+        public Expr radiance(LitPoint at, StyleView style, Bindings bindings) {
+            return at.point().normal();
         }
     };
 

@@ -13,6 +13,7 @@ import dev.supirvast.vastir.core.PushConstants;
 import dev.supirvast.vastir.core.Region;
 import dev.supirvast.vastir.core.ShaderStage;
 import dev.supirvast.vastir.core.Statement;
+import dev.supirvast.vastir.shader.ContentHash;
 import dev.supirvast.vastir.shader.ShaderSource;
 import dev.supirvast.vastir.type.Type;
 import dev.vexelray.game.shadelets.WorldComposition;
@@ -63,9 +64,6 @@ import static dev.vexelray.ir.Ir.z;
  */
 public abstract class ShellShader implements ShaderSource {
 
-    /** Moved when the code here changes what it reads or draws. */
-    private static final String REVISION = "shell-2";
-
     static final Buffer TABLES = WorldShader.TABLES;
 
     // The push constants of both stages, one float each.
@@ -89,6 +87,8 @@ public abstract class ShellShader implements ShaderSource {
     private final WorldComposition composition;
     private final Lens lens;
     private final March march;
+    private CoreModule module;
+    private String name;
 
     protected ShellShader(WorldComposition composition, Lens lens, March march) {
         this.composition = Objects.requireNonNull(composition, "composition");
@@ -112,17 +112,24 @@ public abstract class ShellShader implements ShaderSource {
         return new Expr.Binary(BinaryOp.DIV, v, broadcast(by, V3));
     }
 
+    /** By the code itself, so SPIR-V compiled from any other is never loaded for it: nobody has a revision to move. */
     @Override
-    public final String name() {
-        long hash = composition.manifest().hash();
-        for (char c : (REVISION + lens + march).toCharArray()) {
-            hash = (hash ^ c) * 0x100000001b3L;
+    public final synchronized String name() {
+        if (name == null) {
+            name = "shell.frag." + ContentHash.of(module(), target());
         }
-        return "shell.frag." + Long.toHexString(hash);
+        return name;
     }
 
     @Override
-    public final CoreModule module() {
+    public final synchronized CoreModule module() {
+        if (module == null) {
+            module = build();
+        }
+        return module;
+    }
+
+    private CoreModule build() {
         WorldComposition.Functions world = composition.functions(TABLES);
         PushConstants pc = block();
         InterfaceVar inWorld = InterfaceVar.input("vWorld", 0, V3);

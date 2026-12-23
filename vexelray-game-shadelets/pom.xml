@@ -13,7 +13,7 @@
     <artifactId>vexelray-game-shadelets</artifactId>
 
     <description>
-        The 3D host for shadelets: the world's uber shader, its roles (source, modifier, material, light, composite) and
+        The 3D host for shadelets: the world's uber shader, its roles (source, modifier, material, sky, light, composite) and
         its injection points, composed once per game as the canvas's is per application. Written in SupirVast IR, so every
         role runs on the CPU as well, for the tests that hold the two to agree.
     </description>
@@ -26,6 +26,11 @@
         <dependency>
             <groupId>dev.supirvast</groupId>
             <artifactId>vastir</artifactId>
+        </dependency>
+        <!-- What the light is written in: light.svl. -->
+        <dependency>
+            <groupId>dev.supirvast</groupId>
+            <artifactId>vastir-lang</artifactId>
         </dependency>
         <dependency>
             <groupId>dev.vexelray</groupId>
@@ -53,10 +58,20 @@
             <artifactId>vastir-tools</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>dev.supirvast</groupId>
+            <artifactId>vastir-lang-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <!-- Checks light.svl, so that a mistake in it fails here at its line. -->
+            <plugin>
+                <groupId>dev.supirvast</groupId>
+                <artifactId>supirvast-maven-plugin</artifactId>
+            </plugin>
             <!-- The harness that runs a function on the CPU and the GPU, for the modules that add shadelets. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
