@@ -135,7 +135,7 @@ public final class WorldTables {
         public WorldTables build() {
             int env = table.environment(environment);
             float[] looks = table.floats();
-            float[] all = Arrays.copyOf(looks, next + names.size());
+            float[] all = Arrays.copyOf(looks, next + names.size() + shells.size());
             int at = WorldTable.RECORDS_BASE;
             for (float[] record : records) {
                 System.arraycopy(record, 0, all, at, record.length);
@@ -144,6 +144,12 @@ public final class WorldTables {
             for (int name : names) {
                 all[at++] = name;
             }
+            for (Shelled shelled : shells) {
+                all[at++] = shelled.object();
+            }
+            // A mirror sees them all, however each is drawn.
+            all[env + WorldComposition.SEEN_AT] = next;
+            all[env + WorldComposition.SEEN_AT + 1] = names.size() + shells.size();
             return new WorldTables(all, next, names.size(), env, shells);
         }
     }

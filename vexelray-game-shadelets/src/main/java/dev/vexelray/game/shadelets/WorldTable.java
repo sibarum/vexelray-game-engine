@@ -1,5 +1,6 @@
 package dev.vexelray.game.shadelets;
 
+import dev.vexelray.game.math.Vec;
 import dev.vexelray.canvas.shadelet.Look;
 import dev.vexelray.diag.Diagnostics;
 
@@ -76,6 +77,12 @@ public final class WorldTable {
         int offset = size;
         put(sky.isEmpty() ? WorldComposition.NO_SKY : sky.getFirst().entry.id());
         put(sky.isEmpty() ? 0 : skyStyle[0]);
+        put(environment.mirrors().steps());
+        put(environment.mirrors().reach());
+        put(environment.mirrors().trust());
+        // The list of what there is to see is whoever's who lays the objects out: none, until they say.
+        put(0);
+        put(0);
         putWorld(lights, lightStyles);
         putWorld(composites, compositeStyles);
         environments.put(environment, offset);
@@ -91,6 +98,13 @@ public final class WorldTable {
         }
         int offset = size;
         put(shell.faces().size());
+        float around = 0;
+        for (Shell.Face face : shell.faces()) {
+            for (Vec corner : face.corners()) {
+                around = Math.max(around, (float) corner.length());
+            }
+        }
+        put(Math.nextUp(around));
         for (Shell.Face face : shell.faces()) {
             Shell.Plane plane = face.plane();
             put(plane.normal().x());

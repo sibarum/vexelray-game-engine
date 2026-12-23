@@ -42,8 +42,8 @@ class WorldTableTest {
         assertEquals(0f, table.floats()[look + 4], "no materials");
         int environment = table.environment(new Environment(missing, List.of(missing), List.of(missing)));
         assertEquals(WorldComposition.NO_SKY, table.floats()[environment], "no sky");
-        assertEquals(0f, table.floats()[environment + 2], "no lights");
-        assertEquals(0f, table.floats()[environment + 3], "no composites");
+        assertEquals(0f, table.floats()[environment + WorldComposition.LIGHTS], "no lights");
+        assertEquals(0f, table.floats()[environment + WorldComposition.LIGHTS + 1], "no composites");
     }
 
     @Test

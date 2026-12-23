@@ -33,4 +33,15 @@ final class Lighting {
     static Expr call(String function, Expr... arguments) {
         return new Expr.Call(CODE.function(function), List.of(arguments));
     }
+
+    /** One member of a struct, by its name. */
+    static Expr part(Expr of, String member) {
+        var members = ((Type.Struct) of.type()).members();
+        for (int k = 0; k < members.size(); k++) {
+            if (members.get(k).name().equals(member)) {
+                return new Expr.Extract(of, k);
+            }
+        }
+        throw new IllegalArgumentException(of.type() + " has no " + member);
+    }
 }

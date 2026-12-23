@@ -152,7 +152,7 @@ public abstract class ShellShader implements ShaderSource {
         LocalVar out = declare(body, "out", f(1e30));
         LocalVar face = declare(body, "face", v3(0, 0, 0));
         LocalVar planes = declare(body, "planes", toInt(new Expr.BufferLoad(TABLES, shell)));
-        LocalVar at = declare(body, "at", add(shell, i(1)));
+        LocalVar at = declare(body, "at", add(shell, i(WorldComposition.SHELL_HEADER)));
         LocalVar n = new LocalVar("n", V3);
         LocalVar toward = new LocalVar("toward", F32);
         LocalVar meets = new LocalVar("meets", F32);

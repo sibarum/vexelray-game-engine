@@ -688,6 +688,10 @@ Each step ends in a test or a picture. The first two need no device.
       metal, a clear coat (`CoatStyle`, which lies flat over relief) and a thin film (`FilmStyle`), and a sky
       (`SkyStyle`) it mirrors. Its tests add the light up: no surface sends on more than reaches it, a white one nearly
       all, at any roughness, on the CPU and the GPU. It costs the demo's frames less than 0.3 ms.
+      **Mirrors see the world, 2026-12-23**: a ray from every surface smooth enough (`mirror.svl`, `Mirrors` in the
+      environment), over everything however it is drawn, widening as the mirror is rough; what it meets is lit in full
+      and mirrors the sky. On a flat mirror it is held to a ball's own equation, on the CPU and the GPU. At 1920 x 1080
+      the demo's frames went from 4.4 to 7.2 ms at the door and from 7 to 16 with the gem filling the view.
    2. **On the surface only.** The fractal evaluated where the shape's surface is and nowhere else, no march: inlay,
       etching, cross-sections, and what a carved object is far off. Filtered by the pixel's footprint
       (`vexelray-fields-fractal`'s `Coverage`), and compared with part 1 on the same objects, look and cost.

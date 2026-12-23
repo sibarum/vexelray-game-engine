@@ -29,6 +29,7 @@ import dev.vexelray.game.shadelets.FullStyle;
 import dev.vexelray.game.shadelets.FullStyleLayout;
 import dev.vexelray.game.shadelets.ReliefStyle;
 import dev.vexelray.game.shadelets.ReliefStyleLayout;
+import dev.vexelray.game.shadelets.Mirrors;
 import dev.vexelray.game.shadelets.Shell;
 import dev.vexelray.game.shadelets.SkyStyle;
 import dev.vexelray.game.shadelets.SkyStyleLayout;
@@ -132,7 +133,8 @@ final class Sponge {
         world.environment(new Environment(SkyStyleLayout.use("sky", SKY),
                 List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.rgb(1, 0.88f, 0.70f), 3.2f))),
                 List.of(FogStyleLayout.use("fog", new FogStyle(HORIZON, 0.005f)),
-                        ToneStyleLayout.use("tone", new ToneStyle(1.2f)))));
+                        ToneStyleLayout.use("tone", new ToneStyle(1.2f))))
+                .seenBy(new Mirrors(96, 40, 0.5f)));
         return new Place(world.build(), new int[] {sponge, ground, ball, block, gem, plain});
     }
 

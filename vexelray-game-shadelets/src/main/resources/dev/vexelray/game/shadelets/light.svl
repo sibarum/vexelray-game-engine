@@ -16,6 +16,7 @@ struct Surface {
     roughness: f32,
     metallic: f32,
     coat: vec2,               // how much of it is under a clear coat, and the coat's roughness
+    glow: vec3,               // what it gives off by itself, which nothing here adds
 }
 
 // --- the highlight ---------------------------------------------------------------------------------------------------
@@ -237,7 +238,7 @@ fn addedUp(mu: f32, straight: vec3, roughness: f32) -> vec3 {
 
 fn plain(albedo: vec3, straight: vec3, roughness: f32, metallic: f32, coat: vec2, mu: f32) -> Surface {
     return Surface(normal: vec3(0, 0, 1), smooth: vec3(0, 0, 1), view: eye(mu), albedo: albedo, straight: straight,
-        roughness: roughness, metallic: metallic, coat: coat);
+        roughness: roughness, metallic: metallic, coat: coat, glow: vec3(0));
 }
 
 test "a white mirror sends on all of an even light, however rough" for mu in 0.1..1.0, roughness in 0.05..1.0 samples 200 {

@@ -74,9 +74,16 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       nothing checks it. A source that said how far it reaches would let the table work it out.
 - [ ] **`Light.of(Shading)` with a style.** vexelray-shader's lights have their numbers in their code, so each is a
       composition of its own.
-- [ ] **A mirror sees only the sky** (game-shadelets, `light.svl`). Gold in a hall of stone reflects the sky as if there were no
-      hall, and in a corridor as if it had no roof. Marching the reflected ray would show the hall; until then how open
-      a point is, asked of the distance field, would at least darken it. `skyAt` is where either goes in.
+- [ ] **What a mirror shows is not in the air** (game-shadelets, `mirroredAt`). Fog is a composite and so is tone, and a
+      composite does not say which it is, so neither is put on what a reflected ray met. In a thin fog it does not show.
+- [ ] **A mirror in a mirror shows the sky**, since a shader cannot call itself. A second bounce would be a loop.
+- [ ] **A rough mirror's ray has a hard edge** (game-shadelets, `mirror.svl`). It widens with roughness, so what it meets is
+      smoothed, but it meets a thing or does not. How near it passed what it missed could soften that.
+- [ ] **The code of reflections costs where nothing is reflected**: the demo's march went from 3 to about 4.2 ms at 1920 x 1080
+      with no mirror among what it marches. A world whose marched things are all matt could have its march built without.
+      One loop for a surface's two rays, in place of two calls, was tried and took twice as long.
+- [ ] **All around a matt surface there is only sky** (game-shadelets, `lightOn`). A wall deep in the sponge is lit as if in the
+      open, and the sun throws no shadow. How open a point is, asked of the distance, and a ray to the sun are next.
 - [ ] **No sheen, no brushed metal, no light through a solid** (game-shadelets, `light.svl`). The rest of a principled model:
       cloth, a highlight drawn out along a grain, and glass or skin.
 - [ ] **A sharp highlight on fine relief may sparkle** (game-shadelets). Nothing widens a highlight where a pixel covers many

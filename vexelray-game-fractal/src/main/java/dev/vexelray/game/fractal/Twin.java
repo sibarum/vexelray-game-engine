@@ -108,7 +108,7 @@ public float off(int object, float x, float y, float z) {
     float pz = (z - Float.intBitsToFloat(t[object + 3])) / size;
     float most = 0;
     int planes = (int) Float.intBitsToFloat(t[shell]);
-    for (int k = 0, at = shell + 1; k < planes; k++, at += 4) {
+    for (int k = 0, at = shell + WorldComposition.SHELL_HEADER; k < planes; k++, at += 4) {
         most = Math.max(most, Float.intBitsToFloat(t[at]) * px + Float.intBitsToFloat(t[at + 1]) * py
                 + Float.intBitsToFloat(t[at + 2]) * pz - Float.intBitsToFloat(t[at + 3]));
     }

@@ -1,5 +1,7 @@
 package dev.vexelray.game.shadelets;
 
+import dev.supirvast.lang.Lang;
+import dev.supirvast.lang.Unit;
 import dev.supirvast.vastir.core.BinaryOp;
 import dev.supirvast.vastir.core.Buffer;
 import dev.supirvast.vastir.core.Expr;
@@ -10,13 +12,16 @@ import dev.supirvast.vastir.core.Statement;
 import dev.supirvast.vastir.type.Type;
 import dev.vexelray.canvas.shadelet.StyleLayout;
 import dev.vexelray.canvas.shadelet.StyleView;
+import dev.vexelray.ir.Ir;
 import dev.vexelray.shader.Bindings;
 import dev.vexelray.shader.ShadingPoint;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiFunction;
 
@@ -64,8 +69,9 @@ import static dev.vexelray.ir.Ir.z;
  *                        modifier count, (id, shared offset, instance offset) per modifier,
  *                        material count, (id, shared offset, instance offset) per material,
  *                        cut count,      (id, shared offset, instance offset) per material of a cut face ]
- * shell at S:          [ plane count, (normal x, y, z, distance) per plane ]
+ * shell at S:          [ plane count, radius of the ball around it, (normal x, y, z, distance) per plane ]
  * environment at E:    [ sky id, or -1 | shared offset,
+ *                        mirrors: steps | reach | trust | where the list of objects is | how many,
  *                        light count,     (id, shared offset) per light,
  *                        composite count, (id, shared offset) per composite ]
  * </pre>
@@ -90,6 +96,9 @@ public final class WorldComposition {
     /** Floats of an object's record before its per-instance values: its look, position, scale and shell. */
     public static final int RECORD_HEADER = 6;
 
+    /** Floats of a shell before its planes. */
+    public static final int SHELL_HEADER = 2;
+
     /** In a record, the shell of an object that has none. */
     public static final int NO_SHELL = -1;
 
@@ -97,7 +106,11 @@ public final class WorldComposition {
     public static final int NO_SKY = -1;
 
     /** Where in an environment its lights are. */
-    private static final int LIGHTS = 2;
+    static final int LIGHTS = 7;
+
+    /** Where in an environment its {@link Mirrors} are, and in them the list of what they see: where it is, and how many. */
+    private static final int MIRRORS = 2;
+    static final int SEEN_AT = MIRRORS + 3;
 
     private final List<WorldShadelet.Source> sources = new ArrayList<>();
     private final List<WorldShadelet.Modifier> modifiers = new ArrayList<>();
@@ -211,7 +224,8 @@ public final class WorldComposition {
      *                   the linear light an object's surface sends along {@code view}, the unit direction to the eye.
      *                   {@code eps} is how wide a pixel is there, which relief is as fine as
      *                   The sample may be {@code distanceAt}'s or {@code fieldAt}'s there. Where the shell is as near the
-     *                   surface as what it cuts, or nearer, the look's {@link WorldLook#cut} materials are used
+     *                   surface as what it cuts, or nearer, the look's {@link WorldLook#cut} materials are used. What a smooth surface
+     *                  mirrors is marched to from here, as the environment's {@link Mirrors} say
      * @param skyAt      {@code vec3 skyAt(int environment, vec3 direction, float roughness)}: the linear light of the sky along
      *                   a unit direction, as a mirror of that roughness finds it; 0 is the sky itself. Black without one
      * @param composite  {@code vec3 composite(vec3 colour, vec3 direction, float distance, int environment)}: the
@@ -239,11 +253,17 @@ public final class WorldComposition {
         Function skyAt = sky(tables, "skyAt", List.of(I32, V3, F32),
                 (sky, style) -> sky.along(new Expr.Param(1, V3), new Expr.Param(2, F32), style));
         Function skyOver = sky(tables, "skyOverIt", List.of(I32, V3), (sky, style) -> sky.over(new Expr.Param(1, V3), style));
-        Function shade = shade(tables, shellAt, leaningAt, skyAt, skyOver);
+        Function surfaceAt = surfaceAt(tables, shellAt, leaningAt);
+        Function lightOn = lightOn(tables, skyOver);
+        Unit mirror = Lang.load(WorldComposition.class, "mirror.svl", tableAt(tables), shellAt, beyondAt(tables),
+                distanceAt);
+        Function mirroredAt = mirroredAt(mirror, normalAt, surfaceAt, lightOn, skyAt);
+        Function shade = shade(surfaceAt, lightOn, mirroredAt);
         Function composite = composite(tables);
-        List<Function> list = new ArrayList<>(helpers);
-        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, skyAt, skyOver, shade,
-                composite));
+        Set<Function> list = new LinkedHashSet<>(helpers);
+        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, skyAt, skyOver));
+        list.addAll(mirror.functions());
+        list.addAll(List.of(surfaceAt, lightOn, mirroredAt, shade, composite));
         return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, skyAt, composite,
                 List.copyOf(list));
     }
@@ -286,7 +306,7 @@ public final class WorldComposition {
         body.add(new Statement.DeclareVar(size, load(tables, add(object, i(4)))));
         body.add(new Statement.DeclareVar(local, toLocal(tables, object, new Expr.Param(1, V3), new Expr.Read(size))));
         body.add(new Statement.DeclareVar(left, index(tables, new Expr.Read(shell))));
-        body.add(new Statement.DeclareVar(plane, add(new Expr.Read(shell), i(1))));
+        body.add(new Statement.DeclareVar(plane, add(new Expr.Read(shell), i(SHELL_HEADER))));
         body.add(new Statement.DeclareVar(most, f(UNCUT)));
         body.add(new Statement.While(lt(i(0), new Expr.Read(left)), Region.of(
                 new Statement.Assign(most, max(new Expr.Read(most), over)),
@@ -294,6 +314,19 @@ public final class WorldComposition {
                 new Statement.Assign(left, sub(new Expr.Read(left), i(1))))));
         body.add(new Statement.Return(mul(new Expr.Read(most), new Expr.Read(size))));
         return new Function("shellAt", new Type.FunctionType(F32, List.of(I32, V3)), new Region(body));
+    }
+
+    /** {@code float beyondAt(int object, vec3 p)}: no more than {@code shellAt} where that is above 0, for far less. */
+    private static Function beyondAt(Buffer tables) {
+        Expr object = new Expr.Param(0, I32);
+        LocalVar shell = new LocalVar("shell", I32);
+        Expr size = load(tables, add(object, i(4)));
+        Expr position = v3(load(tables, add(object, i(1))), load(tables, add(object, i(2))), load(tables, add(object, i(3))));
+        return new Function("beyondAt", new Type.FunctionType(F32, List.of(I32, V3)), Region.of(
+                new Statement.DeclareVar(shell, index(tables, add(object, i(5)))),
+                new Statement.If(lt(new Expr.Read(shell), i(0)), Region.of(new Statement.Return(f(UNCUT))), Region.of()),
+                new Statement.Return(sub(length(sub(new Expr.Param(1, V3), position)),
+                        mul(load(tables, add(new Expr.Read(shell), i(1))), size)))));
     }
 
     private Function fieldAt(Buffer tables) {
@@ -419,13 +452,22 @@ public final class WorldComposition {
         return new Function("leaningAt", new Type.FunctionType(V3, List.of(I32, V3, V3, F32, V4)), new Region(body));
     }
 
-    private Function shade(Buffer tables, Function shellAt, Function leaningAt, Function skyAt, Function skyOver) {
+    private static Function tableAt(Buffer tables) {
+        return new Function("table", new Type.FunctionType(F32, List.of(I32)),
+                Region.of(new Statement.Return(load(tables, new Expr.Param(0, I32)))));
+    }
+
+    /**
+     * {@code Surface surfaceAt(int object, vec3 p, vec3 normal, vec3 view, vec4 sample, float eps)}: what an object's materials
+     * make of it there, as {@code light.svl} has a surface.
+     */
+    private Function surfaceAt(Buffer tables, Function shellAt, Function leaningAt) {
         Expr object = new Expr.Param(0, I32);
         Expr p = new Expr.Param(1, V3);
         Expr normal = new Expr.Param(2, V3);
         Expr view = new Expr.Param(3, V3);
         Expr sample = new Expr.Param(4, V4);
-        Expr environment = new Expr.Param(5, I32);
+        Expr eps = new Expr.Param(5, F32);
 
         LocalVar look = new LocalVar("look", I32);
         LocalVar local = new LocalVar("local", V3);
@@ -468,7 +510,7 @@ public final class WorldComposition {
         // What has no relief, nearly everything, pays nothing for it.
         body.add(new Statement.If(lt(f(0.0), z(new Expr.Read(surface.relief()))),
                 Region.of(new Statement.Assign(leaning, new Expr.Call(leaningAt,
-                        List.of(object, p, normal, new Expr.Param(6, F32), new Expr.Read(surface.relief()))))),
+                        List.of(object, p, normal, eps, new Expr.Read(surface.relief()))))),
                 Region.of()));
 
         LocalVar straight = new LocalVar("straight", V3);
@@ -478,22 +520,29 @@ public final class WorldComposition {
         body.add(new Statement.DeclareVar(straight, Lighting.call("straightOn", new Expr.Read(surface.albedo()),
                 new Expr.Read(surface.metallic()), new Expr.Read(surface.ior()), new Expr.Read(surface.film()),
                 max(dot(lean, view), f(0.0)))));
-        Expr whole = new Expr.Composite(Lighting.SURFACE, List.of(lean, normal, view, new Expr.Read(surface.albedo()),
-                new Expr.Read(straight), rough, new Expr.Read(surface.metallic()), coat));
+        body.add(new Statement.Return(new Expr.Composite(Lighting.SURFACE, List.of(lean, normal, view,
+                new Expr.Read(surface.albedo()), new Expr.Read(straight), rough, new Expr.Read(surface.metallic()), coat,
+                new Expr.Read(surface.emission())))));
+        return new Function("surfaceAt", new Type.FunctionType(Lighting.SURFACE, List.of(I32, V3, V3, V3, V4, F32)),
+                new Region(body));
+    }
 
+    /**
+     * {@code vec3 lightOn(Surface s, vec3 p, int environment, vec3 mirror, vec3 glaze)}: what a surface sends to the eye of all
+     * the light there is, given what its own mirror finds and what its coat does.
+     */
+    private Function lightOn(Buffer tables, Function skyOver) {
+        Expr whole = new Expr.Param(0, Lighting.SURFACE);
+        Expr environment = new Expr.Param(2, I32);
         LocalVar lit = new LocalVar("lit", V3);
-        body.add(new Statement.DeclareVar(lit, new Expr.Read(surface.emission())));
-        ShadingPoint point = new ShadingPoint(p, lean, view, new Expr.Read(surface.albedo()), rough,
-                new Expr.Read(surface.metallic()), ShadingPoint.NO_PAYLOAD);
+        List<Statement> body = new ArrayList<>();
+        body.add(new Statement.DeclareVar(lit, add(Lighting.part(whole, "glow"), Lighting.call("litAround", whole,
+                new Expr.Call(skyOver, List.of(environment, Lighting.part(whole, "normal"))), new Expr.Param(3, V3),
+                new Expr.Param(4, V3)))));
+        ShadingPoint point = new ShadingPoint(new Expr.Param(1, V3), Lighting.part(whole, "normal"),
+                Lighting.part(whole, "view"), Lighting.part(whole, "albedo"), Lighting.part(whole, "roughness"),
+                Lighting.part(whole, "metallic"), ShadingPoint.NO_PAYLOAD);
         var litPoint = new WorldShadelet.LitPoint(point, whole);
-        if (!skies.isEmpty()) {
-            Expr glazed = y(coat);
-            Expr around = Lighting.call("litAround", whole, new Expr.Call(skyOver, List.of(environment, lean)),
-                    new Expr.Call(skyAt, List.of(environment, Lighting.call("mostlyAlong", lean, view, rough), rough)),
-                    new Expr.Call(skyAt, List.of(environment, Lighting.call("mostlyAlong", normal, view, glazed), glazed)));
-            body.add(new Statement.If(lt(index(tables, environment), i(0)), Region.of(),
-                    Region.of(new Statement.Assign(lit, add(new Expr.Read(lit), around)))));
-        }
         walk(body, "light", tables, add(environment, i(LIGHTS)), add(environment, i(LIGHTS + 1)), 2, false, entry -> {
             Map<Integer, Region> branches = new TreeMap<>();
             for (int k = 0; k < lights.size(); k++) {
@@ -511,7 +560,93 @@ public final class WorldComposition {
             return branches;
         });
         body.add(new Statement.Return(new Expr.Read(lit)));
-        return new Function("shade", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, V4, I32, F32)), new Region(body));
+        return new Function("lightOn", new Type.FunctionType(V3, List.of(Lighting.SURFACE, V3, I32, V3, V3)),
+                new Region(body));
+    }
+
+    /**
+     * {@code vec3 mirroredAt(int environment, vec3 p, vec3 smooth, vec3 direction, float roughness, float eps, int object)}:
+     * what a mirror at {@code p}, on {@code object}, finds along {@code direction}. {@code smooth} is the normal of the surface as it lies, which the ray leaves.
+     * What the ray meets mirrors the sky alone: a shader cannot call itself.
+     */
+    private static Function mirroredAt(Unit code, Function normalAt, Function surfaceAt, Function lightOn,
+                                       Function skyAt) {
+        Expr environment = new Expr.Param(0, I32);
+        Expr smooth = new Expr.Param(2, V3);
+        Expr roughness = new Expr.Param(4, F32);
+        Expr eps = new Expr.Param(5, F32);
+        Expr mirrors = add(environment, i(MIRRORS));
+        Type.Struct hit = code.program().struct("Met");
+        LocalVar light = new LocalVar("light", V3);
+        LocalVar along = new LocalVar("along", V3);
+        LocalVar met = new LocalVar("met", hit);
+        LocalVar view = new LocalVar("view", V3);
+        LocalVar there = new LocalVar("there", Lighting.SURFACE);
+        LocalVar lit = new LocalVar("lit", V3);
+        Expr object = Lighting.part(new Expr.Read(met), "object");
+        Expr at = Lighting.part(new Expr.Read(met), "at");
+        Expr within = Lighting.part(new Expr.Read(met), "within");
+        Expr surface = new Expr.Read(there);
+        Region seen = Region.of(
+                new Statement.DeclareVar(view, Ir.neg(new Expr.Read(along))),
+                new Statement.DeclareVar(there, new Expr.Call(surfaceAt, List.of(object, at,
+                        new Expr.Call(normalAt, List.of(object, at, within)), new Expr.Read(view),
+                        Lighting.part(new Expr.Read(met), "sample"), within))),
+                new Statement.DeclareVar(lit, new Expr.Call(lightOn, List.of(surface, at, environment,
+                        new Expr.Call(skyAt, List.of(environment, mostly(surface, "normal", roughnessOf(surface)),
+                                roughnessOf(surface))),
+                        new Expr.Call(skyAt, List.of(environment, mostly(surface, "smooth", glazeOf(surface)),
+                                glazeOf(surface)))))),
+                new Statement.Assign(light, new Expr.Call(code.function("blurred"),
+                        List.of(new Expr.Read(lit), new Expr.Read(light), roughness))));
+        Region look = Region.of(
+                new Statement.DeclareVar(along, new Expr.Call(code.function("outward"), List.of(new Expr.Param(3, V3), smooth))),
+                new Statement.DeclareVar(met, new Expr.Call(code.function("met"), List.of(mirrors,
+                        new Expr.Call(code.function("leaving"), List.of(new Expr.Param(6, I32), new Expr.Param(1, V3), eps)),
+                        add(new Expr.Param(1, V3), scale(smooth, mul(eps, f(3)))), new Expr.Read(along), eps,
+                        new Expr.Call(code.function("widening"), List.of(new Expr.Read(along), smooth, roughness))))),
+                new Statement.If(lt(object, i(0)), Region.of(), seen));
+        return new Function("mirroredAt", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, F32, F32, I32)), Region.of(
+                new Statement.DeclareVar(light, new Expr.Call(skyAt, List.of(environment, new Expr.Param(3, V3), roughness))),
+                new Statement.If(new Expr.Call(code.function("looks"), List.of(mirrors, roughness)), look, Region.of()),
+                new Statement.Return(new Expr.Read(light))));
+    }
+
+    private static Expr roughnessOf(Expr surface) {
+        return Lighting.part(surface, "roughness");
+    }
+
+    private static Expr glazeOf(Expr surface) {
+        return y(Lighting.part(surface, "coat"));
+    }
+
+    /** Where the mirror about one of a surface's two normals looks. */
+    private static Expr mostly(Expr surface, String normal, Expr roughness) {
+        return Lighting.call("mostlyAlong", Lighting.part(surface, normal), Lighting.part(surface, "view"), roughness);
+    }
+
+    private static Function shade(Function surfaceAt, Function lightOn, Function mirroredAt) {
+        Expr object = new Expr.Param(0, I32);
+        Expr p = new Expr.Param(1, V3);
+        Expr normal = new Expr.Param(2, V3);
+        Expr environment = new Expr.Param(5, I32);
+        Expr eps = new Expr.Param(6, F32);
+        LocalVar made = new LocalVar("made", Lighting.SURFACE);
+        LocalVar mirror = new LocalVar("mirror", V3);
+        LocalVar glaze = new LocalVar("glaze", V3);
+        Expr surface = new Expr.Read(made);
+        return new Function("shade", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, V4, I32, F32)), Region.of(
+                new Statement.DeclareVar(made, new Expr.Call(surfaceAt, List.of(object, p, normal,
+                        new Expr.Param(3, V3), new Expr.Param(4, V4), eps))),
+                new Statement.DeclareVar(mirror, new Expr.Call(mirroredAt, List.of(environment, p, normal,
+                        mostly(surface, "normal", roughnessOf(surface)), roughnessOf(surface), eps, object))),
+                new Statement.DeclareVar(glaze, v3(0, 0, 0)),
+                new Statement.If(lt(f(0.0), x(Lighting.part(surface, "coat"))), Region.of(new Statement.Assign(glaze,
+                        new Expr.Call(mirroredAt, List.of(environment, p, normal,
+                                mostly(surface, "smooth", glazeOf(surface)), glazeOf(surface), eps, object)))),
+                        Region.of()),
+                new Statement.Return(new Expr.Call(lightOn, List.of(surface, p, environment, new Expr.Read(mirror),
+                        new Expr.Read(glaze))))));
     }
 
     /** A question for whatever sky the environment names; black where it names none. Its parameters start with it. */
