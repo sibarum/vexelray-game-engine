@@ -1,0 +1,168 @@
+// What of the light there is gets to a point: past what stands between it and a lamp, and in from the sky all around.
+//
+// Both ask the distance to everything there is to see, wherever it is drawn. `but` is an object left out: one whose convex
+// shell the point is on, which nothing that leaves the shell meets again.
+
+extern fn table(at: i32) -> f32;                          // the world's tables
+extern fn shellAt(object: i32, p: vec3) -> f32;
+extern fn distanceAt(object: i32, p: vec3) -> vec4;
+extern fn skyAt(environment: i32, along: vec3, roughness: f32) -> vec3;
+
+/* The ball around an object's shell: its middle, and how far it reaches. One without a shell reaches everywhere: 1e30. */
+fn ballAround(object: i32) -> vec4 {
+    let shell = i32(table(object + 5));
+    let size = if shell < 0 { 1e30 } else { table(shell + 1) * table(object + 4) };
+    return vec4(table(object + 1), table(object + 2), table(object + 3), size);
+}
+
+// --- shadows ---------------------------------------------------------------------------------------------------------
+
+/*
+ * How much of a lamp shows from a point, 0 to 1, by the environment's shadows: [steps, reach, trust]. The lamp is `far` away
+ * and `size` wide, as the tangent of half the angle it fills. A shadow is whole where the lamp's middle is hidden, and fades out
+ * from there over as much of the lamp as the ray's nearest miss leaves in view: so it is sharp near what casts it, and soft far off.
+ *
+ * `seen` is where the list of what there is to see is said: its place, and how many. The ray goes past one thing at a time:
+ * nearly all of them it does not come near, and what it does come near is the only one to be asked.
+ */
+fn reaching(shadows: i32, seen: i32, but: i32, p: vec3, smooth: vec3, toward: vec3, far: f32, size: f32, eps: f32) -> f32 {
+    let steps = i32(table(shadows));
+    if steps <= 0 { return 1.0; }
+    if dot(smooth, toward) <= 0 { return 0.0; }
+    let end = min(far, table(shadows + 1));
+    let trust = table(shadows + 2);
+    let list = i32(table(seen));
+    let count = i32(table(seen + 1));
+    let start = p + smooth * (3 * eps);
+    var open = 1.0;
+    for k in 0..count {
+        let one = i32(table(list + k));
+        if one == but { continue; }
+        var t = eps;
+        var last = end;
+        let ball = ballAround(one);
+        if ball.w < 1e29 {
+            let to = ball.xyz - start;
+            let middle = dot(to, toward);
+            let near = ball.w + size * max(middle + ball.w, 0) + eps;
+            let across = near * near - (dot(to, to) - middle * middle);
+            if across <= 0 || middle + near <= 0 { continue; }
+            let half = sqrt(across);
+            t = max(t, middle - half);
+            last = min(end, middle + half);
+        }
+        for step in 0..steps {
+            if t >= last { break; }
+            let there = distanceAt(one, start + toward * t);
+            let wide = max(size * t, 1e-6);
+            if there.x <= max(0.5 * eps, 0.05 * wide) { return 0.0; }
+            open = min(open, there.x / wide);
+            t += max(there.x * max(there.y, trust), eps);
+        }
+    }
+    return open * open * (3 - 2 * open);
+}
+
+// --- how open a point is ---------------------------------------------------------------------------------------------
+
+const CONES = 6;
+const STEPS = 10;             // the most a cone takes past one thing
+const SHUT = 0.05;            // as little of a cone as this is none
+
+struct Around {
+    matt: vec3,               // the sky as a white matt surface there shows it
+    open: f32,                // how much of what is over the surface is sky, 0 to 1, as a matt surface weighs it
+}
+
+/* What a thing's shell leaves open of a cone, or if the point is inside that, what the thing itself does: `open` at the most. */
+fn past(object: i32, carved: bool, p: vec3, along: vec3, from: f32, to: f32, before: f32) -> f32 {
+    var open = before;
+    var t = from;
+    for step in 0..STEPS {
+        if t >= to { break; }
+        var clear = 0.0;
+        if carved { clear = distanceAt(object, p + along * t).x; } else { clear = shellAt(object, p + along * t); }
+        open = min(open, clear / (0.5 * t));
+        if open <= SHUT { return SHUT; }
+        // The ball at the next t reaches back to where this one ended.
+        t += clear + 0.5 * t;
+    }
+    return open;
+}
+
+/*
+ * What a matt surface finds of the sky, by the environment's openness: [cones, reach, rest]. One cone is about the normal and
+ * the others, no more than `most` in all, stand around it at 60 degrees: six cover the half it faces. Each is worth
+ * what a matt surface makes of it, and each finds the sky it points at. Where one is closed there is some other surface, taken to be like
+ * this one, and lit by `rest` of what the sky would have given: by no one side of it, so without its colour.
+ *
+ * A cone is 30 degrees to a side, and the ball that just fits it at t is t/2 across its radius: over a flat floor the lowest cones
+ * just touch it, and are open. How much of the narrowest such ball is clear says how open the cone is, and what comes in from a side shuts
+ * little of it until it is near the middle.
+ */
+fn around(environment: i32, openness: i32, most: i32, seen: i32, but: i32, p: vec3, smooth: vec3, whole: vec3, albedo: vec3, eps: f32) -> Around {
+    let cones = min(min(i32(table(openness)), most), CONES);
+    if cones <= 0 { return Around(matt: whole, open: 1); }
+    let reach = table(openness + 1);
+    let rest = table(openness + 2);
+    let list = i32(table(seen));
+    let count = i32(table(seen + 1));
+    // Two directions along the surface that turn with it and jump nowhere but on what leans well down.
+    let s = if smooth.y < -0.6 { -1.0 } else { 1.0 };
+    let a = -1 / (s + smooth.y);
+    let b = smooth.x * smooth.z * a;
+    let one = vec3(1 + s * smooth.x * smooth.x * a, -s * smooth.x, s * b);
+    let other = vec3(b, -smooth.z, s + smooth.z * smooth.z * a);
+    let sides = max(f32(cones - 1), 1);
+    var along = [smooth, smooth, smooth, smooth, smooth, smooth];
+    var clear = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+    for k in 1..cones {
+        let turn = 6.2831853 * f32(k) / sides;
+        along[k] = 0.5 * smooth + 0.8660254 * (cos(turn) * one + sin(turn) * other);
+    }
+    let from = max(reach * 0.015, 4 * eps);
+    for n in 0..count {
+        let object = i32(table(list + n));
+        if object == but { continue; }
+        let ball = ballAround(object);
+        let to = ball.xyz - p;
+        let round = ball.w < 1e29;
+        // Too far off, or under the surface.
+        if round && (dot(to, to) > sq(reach + ball.w) || dot(to, smooth) < -ball.w) { continue; }
+        // From outside, a carved thing is as good as whole.
+        let carved = !round || shellAt(object, p) < 0;
+        for k in 0..cones {
+            if clear[k] <= SHUT { continue; }
+            var start = from;
+            var end = reach;
+            if round {
+                let middle = dot(to, along[k]);
+                let near = ball.w + 0.5 * max(middle + ball.w, 0);
+                if near * near <= dot(to, to) - middle * middle || middle + near <= 0 { continue; }
+                start = max(from, 0.5 * (middle - ball.w));
+                end = min(reach, middle + ball.w);
+            }
+            clear[k] = past(object, carved, p, along[k], start, end, clear[k]);
+        }
+    }
+    var found = vec3(0);
+    var all = vec3(0);
+    var open = 0.0;
+    for k in 0..cones {
+        let share = if cones == 1 { 1.0 } else { if k == 0 { 0.25 } else { 0.75 / sides } };
+        let shut = (1 - clear[k]) / (1 - SHUT);
+        let free = 1 - shut * shut;
+        let sky = share * skyAt(environment, along[k], 0.5);
+        open += share * free;
+        all += sky;
+        found += sky * free;
+    }
+    // Of the sky's own average, which is nearer the truth than six looks at it.
+    let bounced = dot(whole, vec3(0.2126, 0.7152, 0.0722)) * (1 - open) * rest;
+    return Around(matt: whole * found / max(all, 1e-6) + bounced * albedo, open: open);
+}
+
+/* What a mirror that sent no ray finds: the sky, where there is any over it. */
+fn veiled(sky: vec3, open: f32) -> vec3 {
+    return sky * open;
+}

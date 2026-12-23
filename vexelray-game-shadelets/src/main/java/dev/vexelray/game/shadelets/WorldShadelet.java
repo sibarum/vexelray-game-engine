@@ -99,6 +99,11 @@ public sealed interface WorldShadelet {
          */
         Expr radiance(LitPoint at, StyleView style, Bindings bindings);
 
+        /** Where it comes from, for its shadows; null for one that throws none, since it comes from nowhere. */
+        default Cast cast(LitPoint at, StyleView style) {
+            return null;
+        }
+
         /**
          * One of vexelray-shader's lighting models as a light. Its numbers are in its code, so changing them is a new
          * composition; a light with a style changes with a table write.
@@ -198,6 +203,16 @@ public sealed interface WorldShadelet {
         public Expr litEvenly(Expr light) {
             return Lighting.call("litAround", surface, light, light, light);
         }
+    }
+
+    /**
+     * Where a light is, from a point it lights, as what stands in its way is looked for.
+     *
+     * @param toward   the unit direction to it ({@code vec3})
+     * @param distance how far it is; past any reach for one that is nowhere, as a sun
+     * @param size     how wide it is from there: the tangent of half the angle it fills
+     */
+    record Cast(Expr toward, Expr distance, Expr size) {
     }
 
     /**

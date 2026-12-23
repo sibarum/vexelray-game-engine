@@ -202,11 +202,33 @@ public final class CoreWorld {
      * {@link SunStyle}, on all a surface is: its highlight, its coat and what is matt of it. Its direction is in the table, so
      * a day passes without a recompile.
      */
-    public static final WorldShadelet.Light SUN = light("sun", SunStyleLayout.LAYOUT, (at, style) ->
-            scale(mul(at.lit(Expr.MathCall.normalize(v3(style.scalar("x"), style.scalar("y"), style.scalar("z")))),
-                    xyz(style.vector("colour"))), style.scalar("intensity")));
+    public static final WorldShadelet.Light SUN = new WorldShadelet.Light() {
+        @Override
+        public String name() {
+            return "sun";
+        }
 
-    /** {@link AmbientStyle}. For a world with no sky, or over one that is too dark. */
+        @Override
+        public StyleLayout style() {
+            return SunStyleLayout.LAYOUT;
+        }
+
+        @Override
+        public Expr radiance(WorldShadelet.LitPoint at, StyleView style, Bindings bindings) {
+            return scale(mul(at.lit(toward(style)), xyz(style.vector("colour"))), style.scalar("intensity"));
+        }
+
+        @Override
+        public WorldShadelet.Cast cast(WorldShadelet.LitPoint at, StyleView style) {
+            return new WorldShadelet.Cast(toward(style), f(1e30), style.scalar("size"));
+        }
+
+        private static Expr toward(StyleView style) {
+            return Expr.MathCall.normalize(v3(style.scalar("x"), style.scalar("y"), style.scalar("z")));
+        }
+    };
+
+    /** {@link AmbientStyle}. For a world with no sky, or over one that is too dark: it gets everywhere, however shut in. */
     public static final WorldShadelet.Light AMBIENT = light("ambient", AmbientStyleLayout.LAYOUT, (at, style) ->
             at.litEvenly(xyz(style.vector("colour"))));
 

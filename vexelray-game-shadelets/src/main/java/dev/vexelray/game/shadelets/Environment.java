@@ -13,11 +13,16 @@ import java.util.Objects;
  * @param lights     none leaves only what surfaces emit
  * @param composites none leaves the colour as it was lit, linear and unbounded
  * @param mirrors    how much of the world itself surfaces mirror, besides the sky
+ * @param shadows    how the world keeps its lights from its surfaces
+ * @param openness   how the world keeps its sky from them
  */
-public record Environment(Look.Use sky, List<Look.Use> lights, List<Look.Use> composites, Mirrors mirrors) {
+public record Environment(Look.Use sky, List<Look.Use> lights, List<Look.Use> composites, Mirrors mirrors,
+                          Shadows shadows, Openness openness) {
 
     public Environment {
         Objects.requireNonNull(mirrors, "mirrors");
+        Objects.requireNonNull(shadows, "shadows");
+        Objects.requireNonNull(openness, "openness");
         lights = List.copyOf(lights);
         composites = List.copyOf(composites);
     }
@@ -27,13 +32,18 @@ public record Environment(Look.Use sky, List<Look.Use> lights, List<Look.Use> co
         this(null, lights, composites);
     }
 
-    /** One whose mirrors see only the sky. */
+    /** One whose mirrors see only the sky, and where nothing stands in any light's way. */
     public Environment(Look.Use sky, List<Look.Use> lights, List<Look.Use> composites) {
-        this(sky, lights, composites, Mirrors.NONE);
+        this(sky, lights, composites, Mirrors.NONE, Shadows.NONE, Openness.NONE);
     }
 
     /** This one, its surfaces mirroring the world as {@code mirrors} says. */
     public Environment seenBy(Mirrors mirrors) {
-        return new Environment(sky, lights, composites, mirrors);
+        return new Environment(sky, lights, composites, mirrors, shadows, openness);
+    }
+
+    /** This one, its lights throwing shadows as {@code shadows} says, and its sky shut out as {@code openness} does. */
+    public Environment shaded(Shadows shadows, Openness openness) {
+        return new Environment(sky, lights, composites, mirrors, shadows, openness);
     }
 }

@@ -83,6 +83,12 @@ public final class WorldTable {
         // The list of what there is to see is whoever's who lays the objects out: none, until they say.
         put(0);
         put(0);
+        put(environment.shadows().steps());
+        put(environment.shadows().reach());
+        put(environment.shadows().trust());
+        put(environment.openness().cones());
+        put(environment.openness().reach());
+        put(environment.openness().rest());
         putWorld(lights, lightStyles);
         putWorld(composites, compositeStyles);
         environments.put(environment, offset);

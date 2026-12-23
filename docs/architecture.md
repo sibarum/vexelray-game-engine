@@ -692,6 +692,12 @@ Each step ends in a test or a picture. The first two need no device.
       environment), over everything however it is drawn, widening as the mirror is rough; what it meets is lit in full
       and mirrors the sky. On a flat mirror it is held to a ball's own equation, on the CPU and the GPU. At 1920 x 1080
       the demo's frames went from 4.4 to 7.2 ms at the door and from 7 to 16 with the gem filling the view.
+      **Lights throw shadows, and a cave is dark, 2026-12-23** (`shadow.svl`; `Shadows` and `Openness` in the environment): a ray to
+      each light that has a place to come from (`WorldShadelet.Cast`), softer the wider the lamp and the farther what casts it;
+      and six cones that ask the distance how much of the sky is left, each with the sky of its own direction. All of it over
+      everything, however it is drawn, and in mirrors too, there with one cone. The shadow of a ball is held to its equation, and
+      the sky by a wall and under a ball to their solid angles, on the CPU and the GPU. It is dear: at 1920 x 1080 the demo's
+      frames went from 7 to 30 ms at the door, from 8 to 37 by the ball and from 16 to 39 with the gem filling the view.
    2. **On the surface only.** The fractal evaluated where the shape's surface is and nowhere else, no march: inlay,
       etching, cross-sections, and what a carved object is far off. Filtered by the pixel's footprint
       (`vexelray-fields-fractal`'s `Coverage`), and compared with part 1 on the same objects, look and cost.

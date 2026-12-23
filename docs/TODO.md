@@ -82,8 +82,18 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **The code of reflections costs where nothing is reflected**: the demo's march went from 3 to about 4.2 ms at 1920 x 1080
       with no mirror among what it marches. A world whose marched things are all matt could have its march built without.
       One loop for a surface's two rays, in place of two calls, was tried and took twice as long.
-- [ ] **All around a matt surface there is only sky** (game-shadelets, `lightOn`). A wall deep in the sponge is lit as if in the
-      open, and the sun throws no shadow. How open a point is, asked of the distance, and a ray to the sun are next.
+- [ ] **What a pixel does not show is lit all the same** (game-render). The march lights the wall behind the ball, and then the ball is
+      lit over it; each shell lights what a nearer one hides. Lighting is now most of a frame, 20 to 30 ms of it at 1920 x 1080 in
+      the demo, so finding what is seen first and lighting it once, in a pass of its own, is the next thing to win. That pass
+      could also look for the sky at fewer pixels than it draws.
+- [ ] **How open a point is, is a guess** (game-shadelets, `shadow.svl`). Six cones by the nearest thing in each: beside a wall as high
+      as it is far a surface finds 0.71 of the sky and not 0.85, under a small ball 0.75 and not 0.94. On a wide flat floor in the shade
+      the cones' edges show as faint folds. What bounces about is a number (`Openness.rest`), and the sun's own light does not
+      bounce at all: a sunlit wall lights nothing.
+- [ ] **A shadow begins at the lamp's middle** (game-shadelets, `reaching`): it is whole where that is hidden and fades outward, so a
+      soft one is half its edge too large. A distance trusted below 0 would let it be right.
+- [ ] **A light with a place throws shadows, but there is none** (game-shadelets). `WorldShadelet.Cast` has a distance for a lamp or a
+      torch; only the sun is written.
 - [ ] **No sheen, no brushed metal, no light through a solid** (game-shadelets, `light.svl`). The rest of a principled model:
       cloth, a highlight drawn out along a grain, and glass or skin.
 - [ ] **A sharp highlight on fine relief may sparkle** (game-shadelets). Nothing widens a highlight where a pixel covers many
@@ -125,8 +135,6 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       measured once on 2026-12-22 on a JVM without Graal's compiler. Far things are skipped by their shells already.
 - [ ] **Far detail shimmers, and edges are jagged** (game-render). A pixel is one ray, and a sponge has all its levels at any
       distance. Levels by footprint are step 8's; nothing is planned for edges.
-- [ ] **No shadows** (game-render). A light reaches the inside of a sponge as it does the outside, so a corridor is lit as if
-      it had no roof. The pipeline's place for them is step 5's.
 - [ ] **A technique's world never changes** (game-render, `WorldTechnique`). Its tables are uploaded once. Objects that move
       need the buffer written per frame in flight, or fed from the world's lane.
 - [ ] **A march asks every object at every step** (game-render, `WorldShader`). Fine for the demo's two. Culling is open
