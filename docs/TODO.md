@@ -100,6 +100,9 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **Outside a shell's edges and corners its distance is short** (game-shadelets, `shellAt`): the farthest plane's, never
       past the truth, but less. So a body stops a little early at a sharp edge, the more the sharper. An exact
       distance to a convex solid would cure it.
+- [ ] **Relief is only in the light** (game-shadelets, `ReliefStyle`). The face stays flat: no parallax, a straight outline, and
+      nothing for a body to feel. Etched into the shape it would need a bound on how steep a trap is. It shows least where
+      the sun is square to a face, and a light with a highlight would show it best.
 - [ ] **Shells never move** (game-render, `ShellTechnique`): where each is comes from the tables, once, as
       `WorldTechnique`'s objects do.
 - [ ] **A hidden shell is still marched** (game-render, `ShellShader`). It writes its own depth, so nothing is tested before it

@@ -102,6 +102,6 @@ class ShadingAgreementTest {
 
     /** {@code shade}'s arguments at the top of a unit ball, its normal up or down, seen from above. */
     private static float[] shadeRow(int object, float up, int environment) {
-        return new float[]{object, 0, 1, 0, 0, up, 0, 0, 1, 0, 0, 1, 0, 0, environment};
+        return new float[]{object, 0, 1, 0, 0, up, 0, 0, 1, 0, 0, 1, 0, 0, environment, 1e-3f};
     }
 }

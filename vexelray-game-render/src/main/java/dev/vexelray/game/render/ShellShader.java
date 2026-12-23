@@ -64,7 +64,7 @@ import static dev.vexelray.ir.Ir.z;
 public abstract class ShellShader implements ShaderSource {
 
     /** Moved when the code here changes what it reads or draws. */
-    private static final String REVISION = "shell-1";
+    private static final String REVISION = "shell-2";
 
     static final Buffer TABLES = WorldShader.TABLES;
 
@@ -191,7 +191,7 @@ public abstract class ShellShader implements ShaderSource {
                                 Region.of(new Statement.If(lt(f(0.0), read(in)), Region.of(),
                                         Region.of(set(normal, slope(world, object, p, within)))))),
                         set(colour, new Expr.Call(world.shade(), List.of(object, read(p), read(normal), neg(along),
-                                read(sample), toInt(pc.read(ENVIRONMENT))))),
+                                read(sample), toInt(pc.read(ENVIRONMENT)), read(within)))),
                         set(colour, new Expr.Call(world.composite(), List.of(read(colour), along, read(t),
                                 toInt(pc.read(ENVIRONMENT))))),
                         lens.clipDepth().write(read(t), cosForward)),

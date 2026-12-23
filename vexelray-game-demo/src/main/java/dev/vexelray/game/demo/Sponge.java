@@ -23,6 +23,8 @@ import dev.vexelray.game.shadelets.FogStyle;
 import dev.vexelray.game.shadelets.FogStyleLayout;
 import dev.vexelray.game.shadelets.FullStyle;
 import dev.vexelray.game.shadelets.FullStyleLayout;
+import dev.vexelray.game.shadelets.ReliefStyle;
+import dev.vexelray.game.shadelets.ReliefStyleLayout;
 import dev.vexelray.game.shadelets.Shell;
 import dev.vexelray.game.shadelets.SolidStyle;
 import dev.vexelray.game.shadelets.SolidStyleLayout;
@@ -66,6 +68,9 @@ final class Sponge {
     record Place(WorldTables tables, int[] solid) {
     }
 
+    /** The grain of the gem's cut faces, out of the bulb's own orbits. */
+    private static final ReliefStyle RELIEF = new ReliefStyle(0.015f, 0.015f, 0.3f, 0.003f);
+
     private Sponge() {
     }
 
@@ -94,7 +99,8 @@ final class Sponge {
                         OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.70f, 0.10f, 0.35f),
                                 Color.rgb(0.95f, 0.70f, 0.30f), 0.6f, 0.9f, 0)))
                 .cut(OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.10f, 0.16f, 0.55f),
-                        Color.rgb(0.75f, 0.85f, 0.95f), 0.4f, 0.9f, 0)));
+                        Color.rgb(0.75f, 0.85f, 0.95f), 0.4f, 0.9f, 0)),
+                        ReliefStyleLayout.use("relief", RELIEF));
 
         // A ball is walked around, not into: a body meets its shell, whole.
         Shell round = Shell.ball(1, 4);

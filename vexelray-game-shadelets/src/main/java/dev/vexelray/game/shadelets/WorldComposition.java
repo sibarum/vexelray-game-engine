@@ -81,7 +81,7 @@ public final class WorldComposition {
      * The revision of the code this class puts around the shadelets, part of {@link WorldManifest#hash}: moved when
      * that code reads the tables differently.
      */
-    public static final String CODE_REVISION = "world-2";
+    public static final String CODE_REVISION = "world-3";
 
     /** Where the tables are for a drawing host: the set and binding the canvas has them at. */
     public static final Buffer TABLES = new Buffer("worldTables", 2, 0, F32);
@@ -192,8 +192,9 @@ public final class WorldComposition {
      * @param normalAt   {@code vec3 normalAt(int object, vec3 p, float eps)}: the unit normal there, from the distance
      *                   at four points {@code eps} away on each axis; 0 where the distance has no slope
      * @param fieldNormalAt the same, before the shell
-     * @param shade      {@code vec3 shade(int object, vec3 p, vec3 normal, vec3 view, vec4 sample, int environment)}:
+     * @param shade      {@code vec3 shade(int object, vec3 p, vec3 normal, vec3 view, vec4 sample, int environment, float eps)}:
      *                   the linear light an object's surface sends along {@code view}, the unit direction to the eye.
+     *                   {@code eps} is how wide a pixel is there, which relief is as fine as
      *                   The sample may be {@code distanceAt}'s or {@code fieldAt}'s there. Where the shell is as near the
      *                   surface as what it cuts, or nearer, the look's {@link WorldLook#cut} materials are used
      * @param composite  {@code vec3 composite(vec3 colour, vec3 direction, float distance, int environment)}: the
@@ -216,10 +217,11 @@ public final class WorldComposition {
         Function distanceAt = distanceAt(fieldAt, shellAt);
         Function normalAt = normalAt("normalAt", distanceAt);
         Function fieldNormalAt = normalAt("fieldNormalAt", fieldAt);
-        Function shade = shade(tables, shellAt);
+        Function leaningAt = leaningAt(tables, fieldAt);
+        Function shade = shade(tables, shellAt, leaningAt);
         Function composite = composite(tables);
         List<Function> list = new ArrayList<>(helpers);
-        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, shade, composite));
+        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, leaningAt, shade, composite));
         return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, composite, List.copyOf(list));
     }
 
@@ -338,16 +340,17 @@ public final class WorldComposition {
         return new Function("fieldAt", new Type.FunctionType(V4, List.of(I32, V3)), new Region(body));
     }
 
+    private static final double[][] CORNERS = {{1, -1, -1}, {-1, -1, 1}, {-1, 1, -1}, {1, 1, 1}};
+
     /** The slope over a tetrahedron: four distances where central differences take six. */
     private static Function normalAt(String name, Function distanceAt) {
         Expr object = new Expr.Param(0, I32);
         Expr p = new Expr.Param(1, V3);
         Expr eps = new Expr.Param(2, F32);
-        double[][] corners = {{1, -1, -1}, {-1, -1, 1}, {-1, 1, -1}, {1, 1, 1}};
         LocalVar sum = new LocalVar("slope", V3);
         List<Statement> body = new ArrayList<>();
         body.add(new Statement.DeclareVar(sum, v3(0, 0, 0)));
-        for (double[] c : corners) {
+        for (double[] c : CORNERS) {
             Expr corner = v3(c[0], c[1], c[2]);
             Expr there = new Expr.Call(distanceAt, List.of(object, add(p, scale(corner, eps))));
             body.add(new Statement.Assign(sum, add(new Expr.Read(sum), scale(corner, x(there)))));
@@ -358,7 +361,42 @@ public final class WorldComposition {
         return new Function(name, new Type.FunctionType(V3, List.of(I32, V3, F32)), new Region(body));
     }
 
-    private Function shade(Buffer tables, Function shellAt) {
+/**
+ * {@code vec3 leaningAt(int object, vec3 p, vec3 normal, float eps, vec4 relief)}: the normal of a surface that stands
+ * as high as the traps say. Their slope is taken over a pixel, and only the part of it along the surface leans it.
+ */
+private static Function leaningAt(Buffer tables, Function fieldAt) {
+    Expr object = new Expr.Param(0, I32);
+    Expr p = new Expr.Param(1, V3);
+    Expr normal = new Expr.Param(2, V3);
+    Expr eps = new Expr.Param(3, F32);
+    Expr relief = new Expr.Param(4, V4);
+    LocalVar slope = new LocalVar("slope", V3);
+    LocalVar there = new LocalVar("there", V4);
+    LocalVar width = new LocalVar("width", F32);
+    LocalVar steep = new LocalVar("steep", F32);
+    Expr g = new Expr.Read(slope);
+    Expr t = new Expr.Read(there);
+    List<Statement> body = new ArrayList<>();
+    body.add(new Statement.DeclareVar(slope, v3(0, 0, 0)));
+    body.add(new Statement.DeclareVar(there, v4(0, 0, 0, 0)));
+    for (double[] c : CORNERS) {
+        Expr corner = v3(c[0], c[1], c[2]);
+        body.add(new Statement.Assign(there, new Expr.Call(fieldAt, List.of(object, add(p, scale(corner, eps))))));
+        body.add(new Statement.Assign(slope, add(g,
+                scale(corner, add(mul(x(relief), z(t)), mul(y(relief), w(t)))))));
+    }
+    // In the object's units, height and width alike.
+    body.add(new Statement.DeclareVar(width, div(eps, load(tables, add(object, i(4))))));
+    Expr wide = div(new Expr.Read(width), w(relief));
+    body.add(new Statement.Assign(slope, scale(sub(g, scale(normal, dot(g, normal))),
+            div(f(0.25), mul(new Expr.Read(width), add(f(1.0), mul(wide, wide)))))));
+    body.add(new Statement.DeclareVar(steep, add(f(1.0), div(length(g), z(relief)))));
+    body.add(new Statement.Return(Expr.MathCall.normalize(sub(normal, scale(g, div(f(1.0), new Expr.Read(steep)))))));
+    return new Function("leaningAt", new Type.FunctionType(V3, List.of(I32, V3, V3, F32, V4)), new Region(body));
+}
+
+private Function shade(Buffer tables, Function shellAt, Function leaningAt) {
         Expr object = new Expr.Param(0, I32);
         Expr p = new Expr.Param(1, V3);
         Expr normal = new Expr.Param(2, V3);
@@ -370,7 +408,8 @@ public final class WorldComposition {
         LocalVar local = new LocalVar("local", V3);
         LocalVar materialsAt = new LocalVar("materialsAt", I32);
         var surface = new WorldShadelet.SurfaceVars(new LocalVar("albedo", V3), new LocalVar("roughness", F32),
-                new LocalVar("metallic", F32), new LocalVar("emission", V3));
+                new LocalVar("metallic", F32), new LocalVar("emission", V3),
+                new LocalVar("relief", V4));
         var at = new WorldShadelet.MaterialPoint(p, new Expr.Read(local), normal, view, sample);
 
         List<Statement> body = new ArrayList<>();
@@ -380,6 +419,7 @@ public final class WorldComposition {
         body.add(new Statement.DeclareVar(surface.roughness(), f(1.0)));
         body.add(new Statement.DeclareVar(surface.metallic(), f(0.0)));
         body.add(new Statement.DeclareVar(surface.emission(), v3(0, 0, 0)));
+        body.add(new Statement.DeclareVar(surface.relief(), v4(0, 0, 0, 0)));
         Expr readLook = new Expr.Read(look);
         body.add(new Statement.DeclareVar(materialsAt,
         add(add(readLook, i(4)), mul(index(tables, add(readLook, i(3))), i(3)))));
@@ -397,9 +437,17 @@ walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(mat
                     return branches;
                 });
 
+        LocalVar leaning = new LocalVar("leaning", V3);
+        body.add(new Statement.DeclareVar(leaning, normal));
+        // What has no relief, nearly everything, pays nothing for it.
+        body.add(new Statement.If(lt(f(0.0), z(new Expr.Read(surface.relief()))),
+                Region.of(new Statement.Assign(leaning, new Expr.Call(leaningAt,
+                        List.of(object, p, normal, new Expr.Param(6, F32), new Expr.Read(surface.relief()))))),
+                Region.of()));
+
         LocalVar lit = new LocalVar("lit", V3);
         body.add(new Statement.DeclareVar(lit, new Expr.Read(surface.emission())));
-        ShadingPoint point = new ShadingPoint(p, normal, view, new Expr.Read(surface.albedo()),
+        ShadingPoint point = new ShadingPoint(p, new Expr.Read(leaning), view, new Expr.Read(surface.albedo()),
                 new Expr.Read(surface.roughness()), new Expr.Read(surface.metallic()), ShadingPoint.NO_PAYLOAD);
         walk(body, "light", tables, environment, add(environment, i(1)), 2, false, entry -> {
             Map<Integer, Region> branches = new TreeMap<>();
@@ -418,7 +466,7 @@ walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(mat
             return branches;
         });
         body.add(new Statement.Return(new Expr.Read(lit)));
-        return new Function("shade", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, V4, I32)), new Region(body));
+        return new Function("shade", new Type.FunctionType(V3, List.of(I32, V3, V3, V3, V4, I32, F32)), new Region(body));
     }
 
     private Function composite(Buffer tables) {

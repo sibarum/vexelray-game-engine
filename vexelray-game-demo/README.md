@@ -15,7 +15,8 @@ cd vexelray-game-demo && mvn exec:exec
 | Space | jump |
 
 In the first hall stand four things drawn through their shells: a ball and a tilted block carved from the sponge, a gem
-cut from a Mandelbulb, and a plain polygon solid. The ball is met as its shell, whole, so nobody falls into its holes; the
+cut from a Mandelbulb, and a plain polygon solid. The grain on the gem's flat faces is the slope of the bulb's own orbit
+traps there. The ball is met as its shell, whole, so nobody falls into its holes; the
 others as they are carved.
 
 `Sponge` is the place: what is in it, its light, and the shader the build lowers to SPIR-V. `WorldLane` holds the world and

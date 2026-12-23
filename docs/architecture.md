@@ -681,6 +681,8 @@ Each step ends in a test or a picture. The first two need no device.
       march draws of it whole, from outside and from inside it, and its materials are where the twin says. At
       1920 x 1080 on an RTX 5070 Ti Laptop the demo's four add 0.2 to 2.3 ms to a frame, and 10 with a Mandelbulb gem 2 m
       away. That gem took `March.trust`: a picture may move by more of an estimate than is proved, a body never does.
+      A cut face may have **relief from the fractal's own field** (`ReliefStyle`): its traps are a height, and their
+      slope at that very point leans the normal it is lit by.
    2. **On the surface only.** The fractal evaluated where the shape's surface is and nowhere else, no march: inlay,
       etching, cross-sections, and what a carved object is far off. Filtered by the pixel's footprint
       (`vexelray-fields-fractal`'s `Coverage`), and compared with part 1 on the same objects, look and cost.

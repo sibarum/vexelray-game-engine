@@ -15,6 +15,8 @@ import dev.vexelray.game.shadelets.CoreWorld;
 import dev.vexelray.game.shadelets.Environment;
 import dev.vexelray.game.shadelets.FullStyle;
 import dev.vexelray.game.shadelets.FullStyleLayout;
+import dev.vexelray.game.shadelets.ReliefStyle;
+import dev.vexelray.game.shadelets.ReliefStyleLayout;
 import dev.vexelray.game.shadelets.Shell;
 import dev.vexelray.game.shadelets.SolidStyle;
 import dev.vexelray.game.shadelets.SolidStyleLayout;
@@ -51,7 +53,7 @@ class ShellTechniqueTest {
     private static final Look.Use INSIDE = flat(1, 0, 0);
     private static final Look.Use CUT = flat(0, 1, 0);
     private static final WorldLook CARVED = WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(3)), INSIDE)
-            .cut(CUT);
+            .cut(CUT, ReliefStyleLayout.use("relief", new ReliefStyle(0, 0.15f, 0.8f, 0.005f)));
 
     private static Look.Use flat(float r, float g, float b) {
         return SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(r, g, b), 1, 0, 0));

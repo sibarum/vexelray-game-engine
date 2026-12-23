@@ -131,6 +131,25 @@ public final class CoreWorld {
         }
     };
 
+    /** {@link ReliefStyle}. It goes with another material, which says the colour. */
+    public static final WorldShadelet.Material RELIEF = new WorldShadelet.Material() {
+        @Override
+        public String name() {
+            return "relief";
+        }
+
+        @Override
+        public StyleLayout style() {
+            return ReliefStyleLayout.LAYOUT;
+        }
+
+        @Override
+        public Region apply(WorldShadelet.MaterialPoint at, StyleView style, WorldShadelet.SurfaceVars surface) {
+            return Region.of(new Statement.Assign(surface.relief(), v4(style.scalar("trapA"), style.scalar("trapB"),
+                    style.scalar("most"), style.scalar("grain"))));
+        }
+    };
+
     // --- lights ---
 
     /**
@@ -189,7 +208,7 @@ public final class CoreWorld {
 
     /** All of them. */
     public static final List<WorldShadelet> ALL =
-            List.of(SPHERE, BOX, FULL, MOVE, FOLD, TWIST, ROUND, SOLID, SUN, AMBIENT, FOG, TONE);
+            List.of(SPHERE, BOX, FULL, MOVE, FOLD, TWIST, ROUND, SOLID, RELIEF, SUN, AMBIENT, FOG, TONE);
 
     /** A composition of {@link #ALL}, for a game to add its own to. */
     public static WorldComposition composition() {

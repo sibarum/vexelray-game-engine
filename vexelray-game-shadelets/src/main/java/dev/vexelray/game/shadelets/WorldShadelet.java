@@ -151,8 +151,10 @@ public sealed interface WorldShadelet {
      * @param roughness 0 to 1; 1 before the first material
      * @param metallic  0 to 1; 0 before the first material
      * @param emission  linear light it gives off, whatever the lights do ({@code vec3}); 0 before the first material
+     * @param relief    how the lit normal leans with the traps, as {@link ReliefStyle}'s four ({@code vec4}); 0, not at all,
+     *                  before the first material
      */
-    record SurfaceVars(LocalVar albedo, LocalVar roughness, LocalVar metallic, LocalVar emission) {
+    record SurfaceVars(LocalVar albedo, LocalVar roughness, LocalVar metallic, LocalVar emission, LocalVar relief) {
     }
 
     /**

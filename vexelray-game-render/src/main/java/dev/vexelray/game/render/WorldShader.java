@@ -62,7 +62,7 @@ import static dev.vexelray.ir.Ir.z;
 public abstract class WorldShader implements ShaderSource {
 
     /** Moved when the code here changes what it reads or draws, so an old compiled shader is not found. */
-    private static final String REVISION = "march-1";
+    private static final String REVISION = "march-2";
 
     /** The world's tables, in the technique's own set 0. */
     static final Buffer TABLES = new Buffer("worldTables", 0, 0, F32);
@@ -177,7 +177,7 @@ public abstract class WorldShader implements ShaderSource {
                         new Statement.DeclareVar(normal,
                                 new Expr.Call(world.normalAt(), List.of(read(nearest), read(p), read(within)))),
                         set(colour, new Expr.Call(world.shade(), List.of(read(nearest), read(p), read(normal),
-                                neg(along), read(sample), environment))),
+                                neg(along), read(sample), environment, read(within)))),
                         set(colour, new Expr.Call(world.composite(), List.of(read(colour), along, read(t), environment))),
                         lens.clipDepth().write(read(t), cosForward)),
                 Region.of(

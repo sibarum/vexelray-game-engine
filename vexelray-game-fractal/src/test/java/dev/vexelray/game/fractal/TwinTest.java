@@ -106,8 +106,8 @@ class TwinTest {
                 dev.vexelray.game.shadelets.AmbientStyleLayout.use("ambient",
                         new dev.vexelray.game.shadelets.AmbientStyle(new Color(1, 1, 1, 1)))), List.of()));
         float[][] lit = world.shade("orbit", 1e-4,
-                new float[] {object, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, environment},
-                new float[] {object, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, environment});
+                new float[] {object, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, environment, 1e-3f},
+                new float[] {object, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, environment, 1e-3f});
         assertArrayEquals(new float[] {1, 0, 0}, lit[0], 1e-5f, "the near colour, unshaded");
         assertArrayEquals(new float[] {0, 0, 0.5f}, lit[1], 1e-5f, "the far one, shaded by half");
     }
