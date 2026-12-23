@@ -57,6 +57,10 @@ public final class CoreWorld {
         return exact(add(outside, inside));
     });
 
+    /** {@link FullStyle}: solid everywhere, so an object of it is its {@link Shell}. */
+    public static final WorldShadelet.Source FULL = source("full", FullStyleLayout.LAYOUT, (p, style) ->
+            exact(f(-1e6)));
+
     // --- modifiers ---
 
     /** {@link MoveStyle}. */
@@ -185,7 +189,7 @@ public final class CoreWorld {
 
     /** All of them. */
     public static final List<WorldShadelet> ALL =
-            List.of(SPHERE, BOX, MOVE, FOLD, TWIST, ROUND, SOLID, SUN, AMBIENT, FOG, TONE);
+            List.of(SPHERE, BOX, FULL, MOVE, FOLD, TWIST, ROUND, SOLID, SUN, AMBIENT, FOG, TONE);
 
     /** A composition of {@link #ALL}, for a game to add its own to. */
     public static WorldComposition composition() {

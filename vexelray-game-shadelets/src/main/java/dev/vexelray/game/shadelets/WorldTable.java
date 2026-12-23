@@ -33,6 +33,7 @@ public final class WorldTable {
     private final WorldManifest manifest;
     private final Map<WorldLook, Written> looks = new HashMap<>();
     private final Map<Environment, Integer> environments = new HashMap<>();
+    private final Map<Shell, Integer> shells = new HashMap<>();
     private float[] data = new float[256];
     private int size;
     private int version;
@@ -77,8 +78,35 @@ public final class WorldTable {
         return offset;
     }
 
-    /**
-     * An object's record, for its host to put at {@link #RECORDS_BASE} or above; the offset it goes to is the object's
+/** The shell's offset, adding it the first time it is seen. */
+public int shell(Shell shell) {
+    Integer known = shells.get(shell);
+    if (known != null) {
+        return known;
+    }
+    int offset = size;
+    put(shell.faces().size());
+    for (Shell.Face face : shell.faces()) {
+        Shell.Plane plane = face.plane();
+        put(plane.normal().x());
+        put(plane.normal().y());
+        put(plane.normal().z());
+        put(plane.distance());
+    }
+    shells.put(shell, offset);
+    version++;
+    return offset;
+}
+
+/** {@link #record(WorldLook, float, float, float, float, float...)}, of an object cut to {@code shell}. */
+public float[] record(WorldLook look, Shell shell, float x, float y, float z, float scale, float... instance) {
+    float[] out = record(look, x, y, z, scale, instance);
+    out[5] = shell(shell);
+    return out;
+}
+
+/**
+ * An object's record, for its host to put at {@link #RECORDS_BASE} or above; the offset it goes to is the object's
      * name in the shader.
      *
      * @param scale    how large, evenly on every axis; above 0
@@ -99,6 +127,7 @@ public final class WorldTable {
         out[2] = y;
         out[3] = z;
         out[4] = scale;
+        out[5] = WorldComposition.NO_SHELL;
         System.arraycopy(instance, 0, out, WorldComposition.RECORD_HEADER, instance.length);
         return out;
     }
@@ -125,11 +154,13 @@ public final class WorldTable {
         List<Part> modifiers = look.modifiers().stream()
                 .map(use -> required(use, WorldManifest.Role.MODIFIER)).toList();
         List<Part> materials = optional(look.materials(), WorldManifest.Role.MATERIAL);
+        List<Part> cut = optional(look.cut(), WorldManifest.Role.MATERIAL);
 
         // Styles first, so the look's entries can name where they went.
         int sourceStyle = style(source);
         int[] modifierStyles = styles(modifiers);
         int[] materialStyles = styles(materials);
+        int[] cutStyles = styles(cut);
 
         int offset = size;
         Map<String, Integer> instanceAt = new HashMap<>();
@@ -138,17 +169,27 @@ public final class WorldTable {
         for (int k = 0; k < modifiers.size(); k++) {
             instance = put(modifiers.get(k), modifierStyles[k], instance, instanceAt);
         }
-        put(materials.size());
-        for (int k = 0; k < materials.size(); k++) {
-            instance = put(materials.get(k), materialStyles[k], instance, instanceAt);
-        }
+        int materialsFrom = instance;
+        instance = put(materials, materialStyles, materialsFrom, instanceAt);
+        // Said of one surface only, a look's materials are both's, down to an object's own values.
+        instance = look.cut().isEmpty() ? put(materials, materialStyles, materialsFrom, instanceAt)
+                : put(cut, cutStyles, instance, instanceAt);
         Written written = new Written(offset, instance, Map.copyOf(instanceAt));
         looks.put(look, written);
         version++;
         return written;
     }
 
-    /** One {@code (id, shared offset, instance offset)}; returns where the next part's instance values start. */
+/** A count and that many entries. */
+private int put(List<Part> parts, int[] styles, int instance, Map<String, Integer> instanceAt) {
+    put(parts.size());
+    for (int k = 0; k < parts.size(); k++) {
+        instance = put(parts.get(k), styles[k], instance, instanceAt);
+    }
+    return instance;
+}
+
+/** One {@code (id, shared offset, instance offset)}; returns where the next part's instance values start. */
     private int put(Part part, int style, int instance, Map<String, Integer> instanceAt) {
         put(part.entry.id());
         put(style);

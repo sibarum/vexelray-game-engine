@@ -2,11 +2,16 @@ package dev.vexelray.game.demo;
 
 import dev.vexelray.canvas.Color;
 import dev.vexelray.game.fractal.Fractals;
+import dev.vexelray.game.fractal.MandelbulbStyle;
+import dev.vexelray.game.fractal.MandelbulbStyleLayout;
 import dev.vexelray.game.fractal.MengerStyle;
 import dev.vexelray.game.fractal.MengerStyleLayout;
 import dev.vexelray.game.fractal.OrbitStyle;
 import dev.vexelray.game.fractal.OrbitStyleLayout;
+import dev.vexelray.game.math.Rotor;
+import dev.vexelray.game.math.Vec;
 import dev.vexelray.game.render.March;
+import dev.vexelray.game.render.ShellShader;
 import dev.vexelray.game.render.WorldShader;
 import dev.vexelray.game.shadelets.AmbientStyle;
 import dev.vexelray.game.shadelets.AmbientStyleLayout;
@@ -16,6 +21,9 @@ import dev.vexelray.game.shadelets.CoreWorld;
 import dev.vexelray.game.shadelets.Environment;
 import dev.vexelray.game.shadelets.FogStyle;
 import dev.vexelray.game.shadelets.FogStyleLayout;
+import dev.vexelray.game.shadelets.FullStyle;
+import dev.vexelray.game.shadelets.FullStyleLayout;
+import dev.vexelray.game.shadelets.Shell;
 import dev.vexelray.game.shadelets.SolidStyle;
 import dev.vexelray.game.shadelets.SolidStyleLayout;
 import dev.vexelray.game.shadelets.SunStyle;
@@ -28,12 +36,16 @@ import dev.vexelray.game.shadelets.WorldTables;
 import dev.vexelray.shader.ClipDepth;
 import dev.vexelray.shader.Lens;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * The place: a sponge 21.6 m across, sunk in level ground to just under the floor of its second-largest tunnels. So the
  * largest are halls with the ground for a floor, the next are corridors a person just walks through, a step up from it,
  * and the rest are windows and grain.
+ *
+ * <p>In the first hall stand four things drawn through their shells: a ball and a tilted block carved from the sponge, a
+ * gem cut from a Mandelbulb, and a plain polygon solid.
  */
 final class Sponge {
 
@@ -67,12 +79,62 @@ final class Sponge {
                 SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.16f, 0.19f, 0.12f), 1, 0, 0)));
         int sponge = world.add(stone, 0, 0, 0, HALF);
         int ground = world.add(earth, 0, GROUND - 1, 0, 1);
+
+        WorldLook full = WorldLook.of(FullStyleLayout.use("full", new FullStyle()),
+                SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.55f, 0.50f, 0.42f), 1, 0, 0)));
+        WorldLook marble = WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(4)),
+                        OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.75f, 0.22f, 0.06f),
+                                Color.rgb(0.95f, 0.62f, 0.16f), 0.75f, 0.9f, 0)))
+                .cut(SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.74f, 0.76f, 0.74f), 1, 0, 0)));
+        WorldLook slate = WorldLook.of(MengerStyleLayout.use("menger", new MengerStyle(4)),
+                        OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.10f, 0.55f, 0.50f),
+                                Color.rgb(0.55f, 0.85f, 0.55f), 0.75f, 0.9f, 0)))
+                .cut(SolidStyleLayout.use("solid", new SolidStyle(Color.rgb(0.13f, 0.15f, 0.20f), 1, 0, 0)));
+        WorldLook jewel = WorldLook.of(MandelbulbStyleLayout.use("mandelbulb", new MandelbulbStyle(8, 6)),
+                        OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.70f, 0.10f, 0.35f),
+                                Color.rgb(0.95f, 0.70f, 0.30f), 0.6f, 0.9f, 0)))
+                .cut(OrbitStyleLayout.use("orbit", new OrbitStyle(Color.rgb(0.10f, 0.16f, 0.55f),
+                        Color.rgb(0.75f, 0.85f, 0.95f), 0.4f, 0.9f, 0)));
+
+        // A ball is walked around, not into: a body meets its shell, whole.
+        Shell round = Shell.ball(1, 4);
+        world.shelled(marble, round, -2, GROUND + 1.25f, -7.6f, 1.3f);
+        int ball = world.unseen(full, round, -2, GROUND + 1.25f, -7.6f, 1.3f);
+        // The block and the gem are met as they are carved.
+        Shell tilted = Shell.box(0.62f, 0.62f, 0.62f).turned(Rotor.turn(Vec.X, Vec.Y, 0.6).times(Rotor.turn(Vec.Y, Vec.Z, 0.5)));
+        int block = world.shelled(slate, tilted, 2.1f, GROUND + 1.1f, -7.4f, 1.3f);
+        int gem = world.shelled(jewel, gem(), 1.9f, GROUND + 1.3f, -2.4f, 1.3f);
+        int plain = world.shelled(full, Shell.box(0.45f, 0.5f, 0.45f).turned(Rotor.turn(Vec.X, Vec.Z, 0.4)),
+                -2.1f, GROUND + 0.5f, -3.4f, 1);
         world.environment(new Environment(
                 List.of(SunStyleLayout.use("sun", new SunStyle(0.45f, 0.8f, -0.55f, Color.rgb(1, 0.88f, 0.70f), 3.2f)),
                         AmbientStyleLayout.use("ambient", new AmbientStyle(Color.rgb(0.16f, 0.22f, 0.34f)))),
                 List.of(FogStyleLayout.use("fog", new FogStyle(SKY, 0.005f)),
                         ToneStyleLayout.use("tone", new ToneStyle(1.2f)))));
-        return new Place(world.build(), new int[] {sponge, ground});
+        return new Place(world.build(), new int[] {sponge, ground, ball, block, gem, plain});
+    }
+
+    /** Cut like a stone: a flat top, eight faces leaning in to it, eight upright, and eight running down to a point. */
+    private static Shell gem() {
+        List<Shell.Plane> planes = new ArrayList<>();
+        planes.add(new Shell.Plane(Vec.Y, 0.55f));
+        for (int k = 0; k < 8; k++) {
+            double around = Math.PI / 4 * k;
+            float x = (float) Math.cos(around);
+            float z = (float) Math.sin(around);
+            planes.add(new Shell.Plane(new Vec(x, 1.1f, z), 1.12f));
+            planes.add(new Shell.Plane(new Vec(x, 0, z), 0.88f));
+            planes.add(new Shell.Plane(new Vec(x, -0.95f, z), 0.95f));
+        }
+        return Shell.of(planes);
+    }
+
+    /** What draws the things in it that have shells. */
+    public static final class Shells extends ShellShader {
+        public Shells() {
+            // Half of what the gem's estimate says: twice as fast as what is proved of it, and nearer the truth in as many steps.
+            super(COMPOSITION, LENS, new March(192, 5e-4, 0.5));
+        }
     }
 
     /** What draws it, lowered to SPIR-V by the build. */

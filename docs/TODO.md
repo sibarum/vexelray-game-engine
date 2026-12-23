@@ -90,12 +90,22 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
       or the footing asked of it is too strict for ground this rough.
 - [ ] **A body's side has gaps** (game-character, `Walker`): it is balls a radius apart, so a sharp edge gets up to a
       seventh of the radius in between two of them.
-- [ ] **A Mandelbulb is too dear to fill the view** (game-fractal, game-render). Measured once on 2026-12-22, offscreen at
-      1920 x 1080 on an RTX 5070 Ti Laptop, power 8 and 8 iterations: 12 ms whole and 44 ms close up with 192 steps a ray,
-      6 and 21 with 96, where a sponge of 5 levels is 2.5 either way. Its proved step is about a quarter of the usual
-      half-estimate, which is right for collision and not needed for a picture. A looser step is the marcher's to take
-      (`March`), never the source's promise to loosen; iterations by footprint (step 8) are the other half. `Twin.cast` has no
-      cap on steps at all.
+- [ ] **A Mandelbulb is dear near by** (game-fractal, game-render). In the demo's gem, 2 m off at 1920 x 1080 on an RTX 5070 Ti
+      Laptop, 24 ms by its proved step and 10 by half its estimate (`March.trust`), measured once on 2026-12-22. The
+      proof, 24 halvings a point, is still worked out for a picture that does not use it: a source could offer its
+      estimate alone. Iterations by footprint (step 8) are the other half. `Twin.cast` has no cap on steps at all.
+- [ ] **A shell is convex, and its faces flat** (game-shadelets, `Shell`). One with hollows needs several, or a back-face
+      depth pass (`vexelray/docs/clip-shells.md`); `Shell.around` quietly fills hollows in. A ball shows its facets: a cut
+      face takes its plane's normal, and a smooth one would be mixed between planes.
+- [ ] **Outside a shell's edges and corners its distance is short** (game-shadelets, `shellAt`): the farthest plane's, never
+      past the truth, but less. So a body stops a little early at a sharp edge, the more the sharper. An exact
+      distance to a convex solid would cure it.
+- [ ] **Shells never move** (game-render, `ShellTechnique`): where each is comes from the tables, once, as
+      `WorldTechnique`'s objects do.
+- [ ] **A hidden shell is still marched** (game-render, `ShellShader`). It writes its own depth, so nothing is tested before it
+      runs. Vulkan's conservative depth would let what is behind something nearer be skipped.
+- [ ] **Pressing against a carved thing costs a body 1 to 2 ms a step** (game-character), and 0.4 to 0.7 in the open, in the demo;
+      measured once on 2026-12-22 on a JVM without Graal's compiler. Far things are skipped by their shells already.
 - [ ] **Far detail shimmers, and edges are jagged** (game-render). A pixel is one ray, and a sponge has all its levels at any
       distance. Levels by footprint are step 8's; nothing is planned for edges.
 - [ ] **No shadows** (game-render). A light reaches the inside of a sponge as it does the outside, so a corridor is lit as if

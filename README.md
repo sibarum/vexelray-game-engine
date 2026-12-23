@@ -12,6 +12,8 @@ Part of the [VexelRay](https://sibarum.github.io/) stack. Building an applicatio
 - **Fractals are first-class shadelets**: marched in bounded shells, detailed by the pixel's footprint, coloured by
   their own orbit traps, laid onto other surfaces, and asked on the CPU where they are, so what the player collides
   with is exactly what is drawn.
+- **Any shape, carved by any fractal**: a convex mesh cuts a fractal, with one material on the cut and another inside,
+  marched only within the mesh, and stood on as it is carved or as the plain shape.
 - **The framework's rules for the machinery, not the content**: compile-time wiring, lanes that talk by messages, and
   kronometer's clocks for a world stepped at a fixed rate and shown at the display's. What the world holds (scenes,
   entities, assets) is loaded progressively at run time and is the world's own data, never a declared part.

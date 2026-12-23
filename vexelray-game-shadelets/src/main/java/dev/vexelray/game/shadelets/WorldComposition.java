@@ -25,12 +25,15 @@ import static dev.vexelray.ir.Ir.V3;
 import static dev.vexelray.ir.Ir.V4;
 import static dev.vexelray.ir.Ir.add;
 import static dev.vexelray.ir.Ir.broadcast;
+import static dev.vexelray.ir.Ir.div;
+import static dev.vexelray.ir.Ir.dot;
 import static dev.vexelray.ir.Ir.eq;
 import static dev.vexelray.ir.Ir.f;
 import static dev.vexelray.ir.Ir.i;
 import static dev.vexelray.ir.Ir.length;
 import static dev.vexelray.ir.Ir.lt;
 import static dev.vexelray.ir.Ir.max;
+import static dev.vexelray.ir.Ir.min;
 import static dev.vexelray.ir.Ir.mul;
 import static dev.vexelray.ir.Ir.scale;
 import static dev.vexelray.ir.Ir.sub;
@@ -53,10 +56,12 @@ import static dev.vexelray.ir.Ir.z;
  * floats, exact to 2^24.
  *
  * <pre>
- * object record at O:  [ look L | position x, y, z | scale | per-instance floats ... ]
+ * object record at O:  [ look L | position x, y, z | scale | shell S, or -1 | per-instance floats ... ]
  * look at L:           [ source id, shared offset, instance offset,
  *                        modifier count, (id, shared offset, instance offset) per modifier,
- *                        material count, (id, shared offset, instance offset) per material ]
+ *                        material count, (id, shared offset, instance offset) per material,
+ *                        cut count,      (id, shared offset, instance offset) per material of a cut face ]
+ * shell at S:          [ plane count, (normal x, y, z, distance) per plane ]
  * environment at E:    [ light count,     (id, shared offset) per light,
  *                        composite count, (id, shared offset) per composite ]
  * </pre>
@@ -66,7 +71,7 @@ import static dev.vexelray.ir.Ir.z;
  *
  * <h2>The code</h2>
  *
- * {@link #functions} yields four pure functions, which a marcher, a mesh's fragment stage and a compute kernel call
+ * {@link #functions} yields pure functions, which a marcher, a mesh's fragment stage and a compute kernel call
  * alike. Each finds a shadelet by an if-chain on its id, so a shadelet's code is in the shader once however many looks
  * use it, and a new object, look or parameter is a table write.
  */
@@ -76,13 +81,19 @@ public final class WorldComposition {
      * The revision of the code this class puts around the shadelets, part of {@link WorldManifest#hash}: moved when
      * that code reads the tables differently.
      */
-    public static final String CODE_REVISION = "world-1";
+    public static final String CODE_REVISION = "world-2";
 
     /** Where the tables are for a drawing host: the set and binding the canvas has them at. */
     public static final Buffer TABLES = new Buffer("worldTables", 2, 0, F32);
 
-    /** Floats of an object's record before its per-instance values: its look, position and scale. */
-    public static final int RECORD_HEADER = 5;
+    /** A distance to a shell that is not there: below any other. */
+    public static final double UNCUT = -1e30;
+
+    /** Floats of an object's record before its per-instance values: its look, position, scale and shell. */
+    public static final int RECORD_HEADER = 6;
+
+    /** In a record, the shell of an object that has none. */
+    public static final int NO_SHELL = -1;
 
     private final List<WorldShadelet.Source> sources = new ArrayList<>();
     private final List<WorldShadelet.Modifier> modifiers = new ArrayList<>();
@@ -174,18 +185,23 @@ public final class WorldComposition {
      * The world's functions, over one buffer of tables.
      *
      * @param distanceAt {@code vec4 distanceAt(int object, vec3 p)}: {@code (distance, step, trapA, trapB)} of one
-     *                   object at a point in the world. A march advances by {@code distance * step}
+     *                   object at a point in the world, cut to its shell. A march advances by {@code distance * step}
+     * @param fieldAt    the same, of the object as it is before its shell cuts it
+     * @param shellAt    {@code float shellAt(int object, vec3 p)}: how far outside the object's shell a point is, by the
+     *                   plane it is farthest over, below 0 inside; {@link #UNCUT} where it has no shell
      * @param normalAt   {@code vec3 normalAt(int object, vec3 p, float eps)}: the unit normal there, from the distance
      *                   at four points {@code eps} away on each axis; 0 where the distance has no slope
+     * @param fieldNormalAt the same, before the shell
      * @param shade      {@code vec3 shade(int object, vec3 p, vec3 normal, vec3 view, vec4 sample, int environment)}:
      *                   the linear light an object's surface sends along {@code view}, the unit direction to the eye.
-     *                   A mesh calls it with the normal its rasteriser found and a sample of 0
+     *                   The sample may be {@code distanceAt}'s or {@code fieldAt}'s there. Where the shell is as near the
+     *                   surface as what it cuts, or nearer, the look's {@link WorldLook#cut} materials are used
      * @param composite  {@code vec3 composite(vec3 colour, vec3 direction, float distance, int environment)}: the
      *                   colour as it reaches the eye along a ray
      * @param all        every function to add to a module, helpers first
      */
-    public record Functions(Function distanceAt, Function normalAt, Function shade, Function composite,
-                            List<Function> all) {
+    public record Functions(Function distanceAt, Function fieldAt, Function shellAt, Function normalAt,
+                            Function fieldNormalAt, Function shade, Function composite, List<Function> all) {
     }
 
     /** The functions reading {@link #TABLES}. */
@@ -195,16 +211,67 @@ public final class WorldComposition {
 
     /** The functions reading {@code tables}: a kernel's own buffer, whose set is 0. */
     public Functions functions(Buffer tables) {
-        Function distanceAt = distanceAt(tables);
-        Function normalAt = normalAt(distanceAt);
-        Function shade = shade(tables);
+        Function fieldAt = fieldAt(tables);
+        Function shellAt = shellAt(tables);
+        Function distanceAt = distanceAt(fieldAt, shellAt);
+        Function normalAt = normalAt("normalAt", distanceAt);
+        Function fieldNormalAt = normalAt("fieldNormalAt", fieldAt);
+        Function shade = shade(tables, shellAt);
         Function composite = composite(tables);
         List<Function> list = new ArrayList<>(helpers);
-        list.addAll(List.of(distanceAt, normalAt, shade, composite));
-        return new Functions(distanceAt, normalAt, shade, composite, List.copyOf(list));
+        list.addAll(List.of(fieldAt, shellAt, distanceAt, normalAt, fieldNormalAt, shade, composite));
+        return new Functions(distanceAt, fieldAt, shellAt, normalAt, fieldNormalAt, shade, composite, List.copyOf(list));
     }
 
-    private Function distanceAt(Buffer tables) {
+    /**
+     * The object in its shell: what is in both. Outside, the larger of two distances neither of which passes its own
+     * solid passes neither's; inside, no more is proved than the nearer surface allows.
+     */
+    private static Function distanceAt(Function fieldAt, Function shellAt) {
+        List<Expr> asked = List.of(new Expr.Param(0, I32), new Expr.Param(1, V3));
+        LocalVar field = new LocalVar("field", V4);
+        LocalVar shell = new LocalVar("shell", F32);
+        Expr d = new Expr.Read(field);
+        Expr s = new Expr.Read(shell);
+        Expr inside = min(f(1.0), div(mul(x(d), y(d)), min(s, f(-1e-20))));
+        return new Function("distanceAt", new Type.FunctionType(V4, List.of(I32, V3)), Region.of(
+                new Statement.DeclareVar(field, new Expr.Call(fieldAt, asked)),
+                new Statement.DeclareVar(shell, new Expr.Call(shellAt, asked)),
+                new Statement.If(lt(x(d), s), Region.of(
+                        new Statement.If(lt(s, f(0.0)),
+                                Region.of(new Statement.Assign(field, v4(s, inside, z(d), w(d)))),
+                                Region.of(new Statement.Assign(field, v4(s, f(1.0), z(d), w(d)))))), Region.of()),
+                new Statement.Return(d)));
+    }
+
+    private static Function shellAt(Buffer tables) {
+        Expr object = new Expr.Param(0, I32);
+        LocalVar shell = new LocalVar("shell", I32);
+        LocalVar size = new LocalVar("size", F32);
+        LocalVar local = new LocalVar("local", V3);
+        LocalVar left = new LocalVar("left", I32);
+        LocalVar plane = new LocalVar("plane", I32);
+        LocalVar most = new LocalVar("most", F32);
+        Expr at = new Expr.Read(plane);
+        Expr over = sub(dot(v3(load(tables, at), load(tables, add(at, i(1))), load(tables, add(at, i(2)))),
+                new Expr.Read(local)), load(tables, add(at, i(3))));
+        List<Statement> body = new ArrayList<>();
+        body.add(new Statement.DeclareVar(shell, index(tables, add(object, i(5)))));
+        body.add(new Statement.If(lt(new Expr.Read(shell), i(0)), Region.of(new Statement.Return(f(UNCUT))), Region.of()));
+        body.add(new Statement.DeclareVar(size, load(tables, add(object, i(4)))));
+        body.add(new Statement.DeclareVar(local, toLocal(tables, object, new Expr.Param(1, V3), new Expr.Read(size))));
+        body.add(new Statement.DeclareVar(left, index(tables, new Expr.Read(shell))));
+        body.add(new Statement.DeclareVar(plane, add(new Expr.Read(shell), i(1))));
+        body.add(new Statement.DeclareVar(most, f(UNCUT)));
+        body.add(new Statement.While(lt(i(0), new Expr.Read(left)), Region.of(
+                new Statement.Assign(most, max(new Expr.Read(most), over)),
+                new Statement.Assign(plane, add(at, i(4))),
+                new Statement.Assign(left, sub(new Expr.Read(left), i(1))))));
+        body.add(new Statement.Return(mul(new Expr.Read(most), new Expr.Read(size))));
+        return new Function("shellAt", new Type.FunctionType(F32, List.of(I32, V3)), new Region(body));
+    }
+
+    private Function fieldAt(Buffer tables) {
         Expr object = new Expr.Param(0, I32);
         Expr p = new Expr.Param(1, V3);
         LocalVar look = new LocalVar("look", I32);
@@ -268,11 +335,11 @@ public final class WorldComposition {
             return branches;
         });
         body.add(new Statement.Return(v4(mul(x(s), new Expr.Read(size)), y(s), z(s), w(s))));
-        return new Function("distanceAt", new Type.FunctionType(V4, List.of(I32, V3)), new Region(body));
+        return new Function("fieldAt", new Type.FunctionType(V4, List.of(I32, V3)), new Region(body));
     }
 
     /** The slope over a tetrahedron: four distances where central differences take six. */
-    private static Function normalAt(Function distanceAt) {
+    private static Function normalAt(String name, Function distanceAt) {
         Expr object = new Expr.Param(0, I32);
         Expr p = new Expr.Param(1, V3);
         Expr eps = new Expr.Param(2, F32);
@@ -288,10 +355,10 @@ public final class WorldComposition {
         Expr n = new Expr.Read(sum);
         body.add(new Statement.Return(new Expr.Binary(BinaryOp.DIV, n,
                 broadcast(max(length(n), f(1e-20)), V3))));
-        return new Function("normalAt", new Type.FunctionType(V3, List.of(I32, V3, F32)), new Region(body));
+        return new Function(name, new Type.FunctionType(V3, List.of(I32, V3, F32)), new Region(body));
     }
 
-    private Function shade(Buffer tables) {
+    private Function shade(Buffer tables, Function shellAt) {
         Expr object = new Expr.Param(0, I32);
         Expr p = new Expr.Param(1, V3);
         Expr normal = new Expr.Param(2, V3);
@@ -315,8 +382,12 @@ public final class WorldComposition {
         body.add(new Statement.DeclareVar(surface.emission(), v3(0, 0, 0)));
         Expr readLook = new Expr.Read(look);
         body.add(new Statement.DeclareVar(materialsAt,
-                add(add(readLook, i(4)), mul(index(tables, add(readLook, i(3))), i(3)))));
-        walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(materialsAt), i(1)), 3, false,
+        add(add(readLook, i(4)), mul(index(tables, add(readLook, i(3))), i(3)))));
+Expr readMaterials = new Expr.Read(materialsAt);
+body.add(new Statement.If(lt(new Expr.Call(shellAt, List.of(object, p)), x(sample)), Region.of(),
+        Region.of(new Statement.Assign(materialsAt,
+                add(add(readMaterials, i(1)), mul(index(tables, readMaterials), i(3)))))));
+walk(body, "material", tables, new Expr.Read(materialsAt), add(new Expr.Read(materialsAt), i(1)), 3, false,
                 entry -> {
                     Map<Integer, Region> branches = new TreeMap<>();
                     for (int k = 0; k < materials.size(); k++) {

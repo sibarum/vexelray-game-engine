@@ -83,8 +83,20 @@ public final class WorldTechnique implements RenderTechnique {
     @Override
     public void record(FrameContext frame) {
         MemorySegment cmd = frame.commandBuffer();
+        camera(camera, push);
+        push[WorldShader.ASPECT] = frame.width() / (float) Math.max(1, frame.height());
+        push[WorldShader.PIXEL] = (float) (1 / (Math.max(1, frame.height()) * shader.lens().focalLength()));
+        MemorySegment.copy(push, 0, pushed, JAVA_FLOAT, 0, push.length);
+        commands.bindPipeline(cmd, pipeline);
+        commands.bindDescriptorSet(cmd, pipeline, 0, buffer.descriptorSet());
+        commands.pushFragment(cmd, pipeline, pushed, PUSH_BYTES);
+        commands.draw(cmd, 3);
+    }
+
+    /** The placement into the front of {@code push}, where every shader here has it, its rotor of length 1. */
+    static void camera(Camera.Numbers camera, float[] push) {
         for (int k = 0; k < Camera.FLOATS; k++) {
-            push[WorldShader.CAMERA + k] = camera.get(k);
+            push[k] = camera.get(k);
         }
         float s = push[0];
         float yz = push[1];
@@ -96,13 +108,6 @@ public final class WorldTechnique implements RenderTechnique {
         push[1] = size > 0 ? yz / size : 0;
         push[2] = size > 0 ? zx / size : 0;
         push[3] = size > 0 ? xy / size : 0;
-        push[WorldShader.ASPECT] = frame.width() / (float) Math.max(1, frame.height());
-        push[WorldShader.PIXEL] = (float) (1 / (Math.max(1, frame.height()) * shader.lens().focalLength()));
-        MemorySegment.copy(push, 0, pushed, JAVA_FLOAT, 0, push.length);
-        commands.bindPipeline(cmd, pipeline);
-        commands.bindDescriptorSet(cmd, pipeline, 0, buffer.descriptorSet());
-        commands.pushFragment(cmd, pipeline, pushed, PUSH_BYTES);
-        commands.draw(cmd, 3);
     }
 
     @Override

@@ -14,12 +14,21 @@ import java.util.List;
  * @param source    the shape
  * @param modifiers from the shape outward
  * @param materials each over the one before; none leaves a plain white surface
+ * @param cut       the materials of the faces a {@link Shell} cuts, where the inside of the shape shows; none are the
+ *                  same as {@code materials}
  */
-public record WorldLook(Look.Use source, List<Look.Use> modifiers, List<Look.Use> materials) {
+public record WorldLook(Look.Use source, List<Look.Use> modifiers, List<Look.Use> materials,
+                        List<Look.Use> cut) {
 
     public WorldLook {
         modifiers = List.copyOf(modifiers);
         materials = List.copyOf(materials);
+        cut = List.copyOf(cut);
+    }
+
+    /** One material throughout. */
+    public WorldLook(Look.Use source, List<Look.Use> modifiers, List<Look.Use> materials) {
+        this(source, modifiers, materials, List.of());
     }
 
     /** A source and its materials, no modifiers. */
@@ -31,6 +40,11 @@ public record WorldLook(Look.Use source, List<Look.Use> modifiers, List<Look.Use
     public WorldLook modified(Look.Use... more) {
         List<Look.Use> all = new java.util.ArrayList<>(modifiers);
         all.addAll(List.of(more));
-        return new WorldLook(source, all, materials);
+        return new WorldLook(source, all, materials, cut);
+    }
+
+    /** This look with other materials where a shell cuts it. */
+    public WorldLook cut(Look.Use... faces) {
+        return new WorldLook(source, modifiers, materials, List.of(faces));
     }
 }

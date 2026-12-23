@@ -150,7 +150,7 @@ public abstract class WorldShader implements ShaderSource {
         List<Statement> one = new ArrayList<>();
         one.add(set(object, toInt(new Expr.BufferLoad(TABLES, add(objectsAt, read(k))))));
         one.add(set(there, new Expr.Call(world.distanceAt(), List.of(read(object), read(p)))));
-        one.add(set(proved, mul(x(read(there)), y(read(there)))));
+        one.add(set(proved, mul(x(read(there)), march.taken(y(read(there))))));
         one.add(new Statement.If(lt(read(proved), read(clear)),
                 Region.of(set(clear, read(proved)), set(nearest, read(object)), set(sample, read(there))), Region.of()));
         one.add(set(k, add(read(k), i(1))));
@@ -195,27 +195,27 @@ public abstract class WorldShader implements ShaderSource {
     }
 
     /** Linear light as sRGB holds it. */
-    private static Expr encoded(Expr linear) {
+    static Expr encoded(Expr linear) {
         Expr c = clamp(linear, f(0.0), f(1.0));
         Expr curved = sub(mul(f(1.055), Expr.MathCall.pow(max(c, f(1e-6)), f(1 / 2.4))), f(0.055));
         return mix(mul(c, f(12.92)), curved, step(f(0.0031308), c));
     }
 
-    private static LocalVar declare(List<Statement> body, String name, Expr value) {
+    static LocalVar declare(List<Statement> body, String name, Expr value) {
         LocalVar v = new LocalVar(name, value.type());
         body.add(new Statement.DeclareVar(v, value));
         return v;
     }
 
-    private static Expr let(List<Statement> body, String name, Expr value) {
+    static Expr let(List<Statement> body, String name, Expr value) {
         return read(declare(body, name, value));
     }
 
-    private static Expr read(LocalVar v) {
+    static Expr read(LocalVar v) {
         return new Expr.Read(v);
     }
 
-    private static Statement set(LocalVar v, Expr value) {
+    static Statement set(LocalVar v, Expr value) {
         return new Statement.Assign(v, value);
     }
 

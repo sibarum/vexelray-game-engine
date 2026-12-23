@@ -20,6 +20,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>dev.vexelray.game</groupId>
+            <artifactId>vexelray-game-math</artifactId>
+        </dependency>
+        <dependency>
             <groupId>dev.supirvast</groupId>
             <artifactId>vastir</artifactId>
         </dependency>

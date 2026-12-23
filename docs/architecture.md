@@ -670,8 +670,25 @@ Each step ends in a test or a picture. The first two need no device.
    pixel the twin meets what was drawn there, at the distance it was drawn, and a second technique's wall hides exactly
    what is behind it. On an RTX 5070 Ti Laptop at 1920 x 1080, offscreen, the sponge costs about 2.5 ms a frame from any
    of three places, and a Mandelbulb filling the view 44. What it found is in docs/TODO.md.
-5. **Meshes and fractals in one depth.** A mesh technique sharing material and light; a fractal in a clip shell beside
-   a mesh, `ClipDepth` agreeing.
+5. **Any shape, carved by any fractal.** The headline feature: an object is **a shape, a fractal, the materials of its
+   cut faces and those of its inside**, sharing the world's light and depth, and the engine draws it the cheapest way
+   that looks right from where the eye is. In three parts, each ending in the demo:
+   1. **Clip shells.** The shape is a convex mesh; the rasteriser finds it, and a ray marches only between where it goes
+      in and where it comes out. **Built 2026-12-22**: `Shell` (planes and the faces between them, from planes, points,
+      a box or a ball), `WorldLook.cut`, `WorldTables.shelled`, and in game-render `ShellShader` and `ShellTechnique`.
+      The shell is in the world's tables, so the CPU twin is cut by the same planes, and an object can be met **as it is
+      carved or as its shell whole** (`FullStyle` in the same shell). Drawn through its shell an object is what the
+      march draws of it whole, from outside and from inside it, and its materials are where the twin says. At
+      1920 x 1080 on an RTX 5070 Ti Laptop the demo's four add 0.2 to 2.3 ms to a frame, and 10 with a Mandelbulb gem 2 m
+      away. That gem took `March.trust`: a picture may move by more of an estimate than is proved, a body never does.
+   2. **On the surface only.** The fractal evaluated where the shape's surface is and nowhere else, no march: inlay,
+      etching, cross-sections, and what a carved object is far off. Filtered by the pixel's footprint
+      (`vexelray-fields-fractal`'s `Coverage`), and compared with part 1 on the same objects, look and cost.
+   3. **Through the lattice.** A Menger sponge and its kind stepped cell by cell, with a bound on the steps and exact
+      edges, measured against the march.
+
+   Left for after them: shapes with hollows, meshes with normals of their own and textures (`vexelray-technique-mesh`
+   draws them, in its own light), the switch between ways hidden, and shadows.
 6. **game-window (plan 1): a game with an overlay.** A full-bleed pane, a HUD and a menu over it, driven by
    `ottermate`.
 7. **game-scene: a world bigger than memory.** Regions, residency and budgets, judged headless first: a camera flown

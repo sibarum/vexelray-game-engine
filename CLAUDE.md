@@ -2,7 +2,7 @@
 
 `vexelray-game-engine` is a game engine on the VexelRay stack, with fractals as its headline.
 [docs/architecture.md](docs/architecture.md) is the plan, and a module is empty until its order of work fills it; steps 1
-(game-core), 2 (game-shadelets), 3 (game-fractal) and 4 (game-render, game-pane) are built, game-core's entities are parts
+(game-core), 2 (game-shadelets), 3 (game-fractal) and 4 (game-render, game-pane) are built, step 5's clip shells too, game-core's entities are parts
 stored as columns, game-character walks a body over the sponge, and game-demo is an application that walks through it.
 
 **The layering is the design; keep it.**

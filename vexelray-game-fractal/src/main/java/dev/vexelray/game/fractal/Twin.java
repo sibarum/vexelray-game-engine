@@ -92,7 +92,30 @@ public final class Twin {
         buffers[1] = bits;
     }
 
-    /** {@code object} at a point in the world. */
+/**
+ * How far off {@code object} is at the least, by its shell alone: 0 or less where the shell does not say, or it has
+ * none. Far cheaper than {@link #at}, so it is asked first of what is probably elsewhere.
+ */
+public float off(int object, float x, float y, float z) {
+    int[] t = buffers[1];
+    int shell = (int) Float.intBitsToFloat(t[object + 5]);
+    if (shell < 0) {
+        return 0;
+    }
+    float size = Float.intBitsToFloat(t[object + 4]);
+    float px = (x - Float.intBitsToFloat(t[object + 1])) / size;
+    float py = (y - Float.intBitsToFloat(t[object + 2])) / size;
+    float pz = (z - Float.intBitsToFloat(t[object + 3])) / size;
+    float most = 0;
+    int planes = (int) Float.intBitsToFloat(t[shell]);
+    for (int k = 0, at = shell + 1; k < planes; k++, at += 4) {
+        most = Math.max(most, Float.intBitsToFloat(t[at]) * px + Float.intBitsToFloat(t[at + 1]) * py
+                + Float.intBitsToFloat(t[at + 2]) * pz - Float.intBitsToFloat(t[at + 3]));
+    }
+    return most * size;
+}
+
+/** {@code object} at a point in the world. */
     public Sample at(int object, float x, float y, float z) {
         ask(object, x, y, z);
         distance.call(0, buffers);
