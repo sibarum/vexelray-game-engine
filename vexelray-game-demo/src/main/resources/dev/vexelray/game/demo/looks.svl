@@ -1,0 +1,27 @@
+// What the demo adds to the engine's picture: an outline, and another way to show it.
+
+extern fn normalOf(seen: vec4) -> vec3;
+
+/* Whether something nearer than `there` ends between here and there, so its line is drawn on it: 0 or 1. */
+fn ends(here: vec4, there: vec4) -> f32 {
+    if here.x < 1 { return 0.0; }
+    // Of one thing, only where it steps back by far more than a slope would have it.
+    let step = if there.x == here.x { 0.08 * here.y + 0.2 } else { 0.02 * here.y };
+    if there.x < 1 || there.y > here.y + step { return 1.0; }
+    return 0.0;
+}
+
+/* How much of a line there is at a pixel, by the four beside it. */
+fn outline(here: vec4, left: vec4, right: vec4, up: vec4, down: vec4) -> f32 {
+    return max(max(ends(here, left), ends(here, right)), max(ends(here, up), ends(here, down)));
+}
+
+/* A goggle's picture: only how bright it is, turned well up, in green, darker away from the middle and in fine rows. */
+fn night(light: vec3, at: vec2, rows: f32) -> vec4 {
+    let bright = 2.5 * dot(light, vec3(0.2126, 0.7152, 0.0722));
+    let shown = bright / (1 + bright);
+    let off = 2 * length(at - vec2(0.5, 0.5));
+    let row = 0.92 + 0.08 * cos(3.14159265 * rows * at.y);
+    let left = shown * row * (1 - 0.75 * smoothstep(0.5, 1.4, off));
+    return vec4(0.12 * left, left, 0.25 * left, 1);
+}

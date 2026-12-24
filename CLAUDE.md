@@ -16,7 +16,8 @@ stored as columns, game-character walks a body over the sponge, game-render draw
   screens are framework parts, declared at compile time. Scenes, entities, assets and their events are the world's
   data, loaded at run time. Never make an entity, a region or a loaded thing a `@Component` or give it a topic.
 - **Passes meet only through named pictures**, and whatever draws a thing writes `SEEN`. The runner
-  (`vexelray-game-render`'s `pipeline` package) knows nothing of worlds; a test holds it to that.
+  (`vexelray-game-render`'s `pipeline` package) knows nothing of worlds; a test holds it to that. A game's own pass is a
+  `WorldStage`, and what one cannot do without the engine's insides is a door missing from `Pixel`.
 - `vexelray-game-render` never depends on a host (`-pane`, `-window`, vexelray-gui). Anything both hosts need goes in
   `-render` or below, never in both hosts.
 - A shadelet is pure vastir IR, so it runs on the CPU as well. Write a new shader function in the shader language (an `.svl`

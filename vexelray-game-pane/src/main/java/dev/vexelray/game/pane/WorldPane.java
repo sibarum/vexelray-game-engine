@@ -18,7 +18,7 @@ import java.util.function.Function;
  *
  * <pre>{@code
  * WorldPane pane = new WorldPane(gui, camera ->
- *         List.of(WorldPipeline.standard(shaders, tables, camera).technique()));
+ *         List.of(new WorldPipeline(shaders, tables, camera).standard().technique()));
  * // and in the view's asked half, in every frame:
  * WorldPane.camera(out, state.view(), state.turn(), x, y, z);
  * }</pre>

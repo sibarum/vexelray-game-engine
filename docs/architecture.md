@@ -472,7 +472,7 @@ transparency, the overlay, tone), and a game replaces any pass, adds its own, or
 the uber shader are the fine-grained hook; passes are the coarse one. Both hosts take whatever pipeline the game
 gives, because `-render` builds it and they only run it.
 
-The design is [pipeline.md](pipeline.md), 2026-12-23, its first three steps built: passes that meet only through named pictures, and what a
+The design is [pipeline.md](pipeline.md), 2026-12-23, built: passes that meet only through named pictures, and what a
 surface asks of the world (shadow, sky, mirror) as roles whose answers are chosen.
 
 ### Animation and armatures (game-anim)

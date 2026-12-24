@@ -83,8 +83,9 @@ final class Screen implements AutoCloseable {
         this.gui = gui;
         this.going = going;
         WorldTables tables = Sponge.place().tables();
+        String look = System.getProperty("look", "");
         pane = new WorldPane(gui, camera ->
-                List.of(WorldPipeline.standard(new Sponge.Shaders(), tables, camera).technique()));
+                List.of(Looks.of(new WorldPipeline(new Sponge.Shaders(), tables, camera), look).technique()));
         where = gui.text("").textColor(gui.theme().color(Role.INK));
         Node hint = gui.text("W A S D to walk   ·   drag to look   ·   Space to jump")
                 .textColor(gui.theme().color(Role.INK));

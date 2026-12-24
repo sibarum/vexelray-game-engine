@@ -98,7 +98,7 @@ class ShellPassTest {
     }
 
     private static Pictures.Picture drawn(WorldTables tables, boolean shellsFirst, Vec eye, Vec at) {
-        Pipeline pipeline = WorldPipeline.standard(SHADERS, tables, numbers(eye, at));
+        Pipeline pipeline = new WorldPipeline(SHADERS, tables, numbers(eye, at)).standard();
         Pass shells = pipeline.passes().get(1);
         return Pictures.draw(W, H, (shellsFirst ? pipeline.without("shells").before("march", shells) : pipeline).technique());
     }

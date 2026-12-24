@@ -13,15 +13,22 @@ import dev.vexelray.vulkan.present.GraphicsPipeline;
 
 import java.lang.foreign.MemorySegment;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * A pass over the world that covers the whole picture: one fragment stage, of the tables, the frame's numbers and the pictures it
  * reads.
  *
+ * @param code   what it runs, once it is known which of its pictures are there
  * @param loader where the game's compiled shaders are found
  */
-record ScreenPass(String name, List<Read> reads, List<Write> writes, ShaderSource code, ClassLoader loader,
-                  WorldShared world) implements Pass {
+record ScreenPass(String name, List<Read> reads, List<Write> writes, Function<PassContext, ShaderSource> code,
+                  ClassLoader loader, WorldShared world) implements Pass {
+
+    /** One whose code is the same in any pipeline. */
+    ScreenPass(String name, List<Read> reads, List<Write> writes, ShaderSource code, ClassLoader loader, WorldShared world) {
+        this(name, reads, writes, context -> code, loader, world);
+    }
 
     @Override
     public Drawing make(PassContext context) {
@@ -29,7 +36,7 @@ record ScreenPass(String name, List<Read> reads, List<Write> writes, ShaderSourc
         long[] sets = context.pictures() == 0 ? new long[] {shared.layout()}
                 : new long[] {shared.layout(), context.pictures()};
         GraphicsPipeline pipeline = new GraphicsPipeline(context.device(), context.renderPass(), 1, 1,
-                Shaders.loadOrLower(new ScreenVertex()), "main", compiled(code, loader), "main",
+                Shaders.loadOrLower(new ScreenVertex()), "main", compiled(code.apply(context), loader), "main",
                 new GraphicsPipeline.Config(0, List.of(), sets, false, Vk.SHADER_STAGE_FRAGMENT_BIT, WorldShared.PUSH_BYTES,
                         true).withColours(context.colours()).withDepth(depth(context)));
         return new Drawing() {

@@ -14,12 +14,19 @@ import dev.supirvast.vastir.core.ShaderStage;
 import dev.supirvast.vastir.core.Statement;
 import dev.supirvast.vastir.core.Texture;
 import dev.supirvast.vastir.type.Type;
+import dev.vexelray.game.render.pipeline.Picture;
+import dev.vexelray.game.render.pipeline.Scale;
+import dev.vexelray.game.shadelets.Question;
 import dev.vexelray.game.shadelets.Seen;
 import dev.vexelray.game.shadelets.WorldComposition;
 import dev.vexelray.shader.Lens;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.SortedMap;
 
 import static dev.vexelray.ir.Ir.F32;
 import static dev.vexelray.ir.Ir.V2;
@@ -42,6 +49,7 @@ import static dev.vexelray.ir.Ir.scale;
 import static dev.vexelray.ir.Ir.step;
 import static dev.vexelray.ir.Ir.sub;
 import static dev.vexelray.ir.Ir.toInt;
+import static dev.vexelray.ir.Ir.v2;
 import static dev.vexelray.ir.Ir.v3;
 import static dev.vexelray.ir.Ir.v4;
 import static dev.vexelray.ir.Ir.x;
@@ -93,8 +101,16 @@ final class WorldCode {
     record Ray(Expr eye, Expr along, Expr cosForward, Expr at) {
     }
 
+    /** Where in the picture a pixel's middle is. */
+    static Expr uv() {
+        return new Expr.InterfaceRead(InterfaceVar.input("vUv", 0, V2));
+    }
+
     static Ray ray(List<Statement> body, PushConstants pc, Lens lens) {
-        Expr at = new Expr.InterfaceRead(InterfaceVar.input("vUv", 0, V2));
+        return ray(body, pc, lens, uv());
+    }
+
+    static Ray ray(List<Statement> body, PushConstants pc, Lens lens, Expr at) {
         Expr through = let(body, "through", v3(mul(sub(mul(x(at), f(2.0)), f(1.0)), pc.read(ASPECT)),
                 sub(f(1.0), mul(y(at), f(2.0))), f(lens.focalLength())));
         Expr cosForward = let(body, "cosForward", div(f(lens.focalLength()), length(through)));
@@ -109,6 +125,11 @@ final class WorldCode {
     /** A picture's texel under a pixel. */
     private static Expr picture(String name, int binding, Ray ray) {
         return new Expr.SampleTexture(new Texture(name, PICTURES, binding), ray.at());
+    }
+
+    /** A picture's texel anywhere, whatever the pixels beside this one read. */
+    static Expr texel(String name, int binding, Expr at) {
+        return new Expr.SampleTexture(new Texture(name, PICTURES, binding), at, f(0.0));
     }
 
     /**
@@ -169,8 +190,13 @@ final class WorldCode {
         return module(world, body, read(seen));
     }
 
-    /** Lights what is seen, and shows the sky where nothing is: linear, and as bright as it is. Reads what is seen. */
-    static CoreModule light(WorldComposition.Functions world, Lens lens, March march) {
+    /**
+     * Lights what is seen, and shows the sky where nothing is: linear, and as bright as it is. Reads what is seen,
+     * then the answers it is given, in the order of {@link Question}.
+     *
+     * @param world whose {@code shade} is handed the answers to those
+     */
+    static CoreModule light(WorldComposition.Functions world, Lens lens, March march, SortedMap<Question, Picture> given) {
         PushConstants pc = block();
         List<Statement> body = new ArrayList<>();
         Ray ray = ray(body, pc, lens);
@@ -181,17 +207,62 @@ final class WorldCode {
         LocalVar p = new LocalVar("p", V3);
         LocalVar within = new LocalVar("within", F32);
         LocalVar sample = new LocalVar("sample", V4);
-        body.add(new Statement.If(lt(i(0), object),
-                Region.of(
+        List<Statement> met = new ArrayList<>(List.of(
                         new Statement.DeclareVar(p, add(ray.eye(), scale(ray.along(), Seen.along(seen)))),
                         new Statement.DeclareVar(within, max(mul(Seen.along(seen), pc.read(PIXEL)), f(march.closest()))),
                         // Asked again, once: what it is beneath its shell, for its materials.
-                        new Statement.DeclareVar(sample, new Expr.Call(world.fieldAt(), List.of(object, read(p)))),
-                        set(colour, new Expr.Call(world.shade(), List.of(object, read(p), Seen.normal(seen),
-                                neg(ray.along()), read(sample), environment, read(within))))),
-                Region.of(set(colour, new Expr.Call(world.skyAt(), List.of(environment, ray.along(), f(0.0)))))));
+                        new Statement.DeclareVar(sample, new Expr.Call(world.fieldAt(), List.of(object, read(p))))));
+        List<Expr> asked = List.of(object, read(p), Seen.normal(seen), neg(ray.along()), read(sample), environment, read(within));
+        List<Expr> shaded = new ArrayList<>(asked);
+        List<Function> more = new ArrayList<>();
+        if (!given.isEmpty()) {
+            more.addAll(Nearby.functions());
+        }
+        int binding = 1;
+        for (var answer : given.entrySet()) {
+            Function inLine = world.asked().get(answer.getKey());
+            more.add(inLine);
+            shaded.add(taken(met, pc, lens, ray, seen, read(within), answer.getValue(), binding++, new Expr.Call(inLine, asked)));
+        }
+        met.add(set(colour, new Expr.Call(world.shade(), shaded)));
+        body.add(new Statement.If(lt(i(0), object), new Region(met), Region.of(set(colour, new Expr.Call(world.skyAt(), List.of(environment, ray.along(), f(0.0)))))));
         Expr lit = min(read(colour), v3(BRIGHTEST, BRIGHTEST, BRIGHTEST));
-        return module(world, body, v4(x(lit), y(lit), z(lit), f(1.0)));
+        return module(world, more, body, v4(x(lit), y(lit), z(lit), f(1.0)));
+    }
+
+    /**
+     * An answer out of its picture. Of one of another size than the frame's it is made of those of the four texels around that saw the
+     * same surface as this pixel; where none did, on a thing too thin for them, it is asked for {@code inLine}.
+     */
+    private static Expr taken(List<Statement> body, PushConstants pc, Lens lens, Ray ray, Expr seen, Expr within, Picture picture,
+                              int binding, Expr inLine) {
+        if (picture.scale().equals(Scale.FULL)) {
+            return let(body, "taken", texel(picture.name(), binding, ray.at()));
+        }
+        Expr focal = f(lens.focalLength());
+        Expr aspect = pc.read(ASPECT);
+        Expr frame = let(body, "frame", Nearby.call("frameOf", pc.read(PIXEL), focal, aspect));
+        Scale scale = picture.scale();
+        Expr size = let(body, "size", scale.share() == 0 ? v2(f(scale.width()), f(scale.height()))
+                : Nearby.call("sizeOf", frame, f(scale.share())));
+        Expr place = let(body, "place", Nearby.call("placeOf", ray.at(), Seen.along(seen), aspect, focal));
+        // Back by the turn the ray was brought round by.
+        Expr facing = let(body, "facing", Camera.turn(v4(pc.read(CAMERA), neg(pc.read(CAMERA + 1)), neg(pc.read(CAMERA + 2)),
+                neg(pc.read(CAMERA + 3))), Seen.normal(seen)));
+        LocalVar found = declare(body, "found", v4(0, 0, 0, 0));
+        LocalVar all = declare(body, "all", f(0.0));
+        for (int k = 0; k < 4; k++) {
+            Expr texel = let(body, "texel", Nearby.call("texelOf", ray.at(), size, i(k)));
+            Expr through = let(body, "through", Nearby.call("throughOf", texel, frame));
+            Expr theirs = let(body, "theirs", texel("seen", 0, through));
+            Expr worth = let(body, "worth", mul(Nearby.call("nearness", ray.at(), size, i(k)), Nearby.call("alike", seen, place,
+                    facing, theirs, Nearby.call("placeOf", through, Seen.along(theirs), aspect, focal), within)));
+            body.add(set(found, add(read(found), scale(texel(picture.name(), binding, texel), worth))));
+            body.add(set(all, add(read(all), worth)));
+        }
+        body.add(new Statement.If(lt(f(0.02), read(all)),
+                Region.of(set(found, scale(read(found), div(f(1.0), read(all))))), Region.of(set(found, inLine))));
+        return read(found);
     }
 
     /** How far there is air along a pixel's ray: to what is seen there, or all the way. */
@@ -231,11 +302,18 @@ final class WorldCode {
 
     /** A fragment stage that does {@code body} and writes {@code out}, a {@code vec4}, to its one colour. */
     static CoreModule module(WorldComposition.Functions world, List<Statement> body, Expr out) {
+        return module(world, List.of(), body, out);
+    }
+
+    /** One that calls {@code more} than the world's functions. */
+    static CoreModule module(WorldComposition.Functions world, Collection<Function> more, List<Statement> body, Expr out) {
         body.add(new Statement.InterfaceWrite(InterfaceVar.output("fragColor", 0, V4), out));
         body.add(new Statement.ReturnVoid());
         CoreModule module = new CoreModule();
-        world.all().forEach(module::addFunction);
-        Seen.functions().forEach(module::addFunction);
+        Set<Function> functions = new LinkedHashSet<>(world.all());
+        functions.addAll(Seen.functions());
+        functions.addAll(more);
+        functions.forEach(module::addFunction);
         Function main = new Function("main", new Type.FunctionType(Type.VOID, List.of()), new Region(body));
         return module.addEntryPoint(EntryPoint.of(main, ShaderStage.FRAGMENT));
     }

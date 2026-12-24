@@ -1,0 +1,55 @@
+// An answer kept at fewer pixels than the frame has, taken back at one of the frame's. Each of the four texels around a pixel was
+// worked out for what one pixel of the frame saw. What counts is the ones that saw the same surface: the rest are of something else.
+
+extern fn normalOf(seen: vec4) -> vec3;
+
+/* The frame's size, of how wide a pixel is one unit off, the lens's focal length and the picture's shape. */
+fn frameOf(pixel: f32, focal: f32, aspect: f32) -> vec2 {
+    let high = floor(1 / (pixel * focal) + 0.5);
+    return vec2(floor(high * aspect + 0.5), high);
+}
+
+/* The size of a picture that is a share of it, as the pipeline rounds one: up. */
+fn sizeOf(frame: vec2, share: f32) -> vec2 {
+    return vec2(max(ceil(frame.x * share - 0.001), 1), max(ceil(frame.y * share - 0.001), 1));
+}
+
+/*
+ * The middle of the frame's pixel that a pixel of a picture of another size looks through. The middle of one of half the
+ * size is the corner of four, so it takes the first of them, and by a margin, for all that ask to say the same.
+ */
+fn throughOf(at: vec2, frame: vec2) -> vec2 {
+    return vec2((floor(at.x * frame.x - 0.25) + 0.5) / frame.x, (floor(at.y * frame.y - 0.25) + 0.5) / frame.y);
+}
+
+/* The middle of one of the four texels around a place, `k` 0 to 3. */
+fn texelOf(at: vec2, size: vec2, k: i32) -> vec2 {
+    let x = floor(at.x * size.x - 0.5) + (if k == 1 || k == 3 { 1.0 } else { 0.0 });
+    let y = floor(at.y * size.y - 0.5) + (if k >= 2 { 1.0 } else { 0.0 });
+    return vec2((clamp(x, 0, size.x - 1) + 0.5) / size.x, (clamp(y, 0, size.y - 1) + 0.5) / size.y);
+}
+
+/* How much it is worth by how near it is. */
+fn nearness(at: vec2, size: vec2, k: i32) -> f32 {
+    let x = at.x * size.x - 0.5;
+    let y = at.y * size.y - 0.5;
+    let right = x - floor(x);
+    let down = y - floor(y);
+    return (if k == 1 || k == 3 { right } else { 1 - right }) * (if k >= 2 { down } else { 1 - down });
+}
+
+/* What is `along` the ray of a place in the picture, as the camera has it. */
+fn placeOf(at: vec2, along: f32, aspect: f32, focal: f32) -> vec3 {
+    return normalize(vec3((2 * at.x - 1) * aspect, 1 - 2 * at.y, focal)) * along;
+}
+
+/*
+ * How far two pixels saw the same surface, 0 to 1: one object, facing one way, and the one in the plane of the other. `place` is
+ * where ours is and `facing` its normal, as the camera has them, and `within` how wide a pixel is there.
+ */
+fn alike(ours: vec4, place: vec3, facing: vec3, theirs: vec4, there: vec3, within: f32) -> f32 {
+    if ours.x != theirs.x { return 0.0; }
+    let turned = clamp(5 * dot(normalOf(ours), normalOf(theirs)) - 4, 0, 1);
+    let off = abs(dot(there - place, facing)) / (4 * within);
+    return turned * max(1 - off, 0);
+}

@@ -152,7 +152,7 @@ class WorldPipelineTest {
     void everyPixelIsWhatTheTwinMeetsAlongTheCamerasRay() {
         Scene scene = scene();
         Pictures.Picture picture = Pictures.draw(W, H,
-                WorldPipeline.standard(SHADERS, scene.tables(), numbers(CAMERA)).technique());
+                new WorldPipeline(SHADERS, scene.tables(), numbers(CAMERA)).standard().technique());
         Twin twin = new Twin(COMPOSITION);
         twin.tables(scene.tables().floats());
         int hits = 0;
@@ -185,7 +185,7 @@ class WorldPipelineTest {
         double wall = 3.0;
         Scene scene = scene();
         Pictures.Picture picture = Pictures.draw(W, H,
-                WorldPipeline.standard(SHADERS, scene.tables(), numbers(CAMERA)).technique(), new Wall(wall));
+                new WorldPipeline(SHADERS, scene.tables(), numbers(CAMERA)).standard().technique(), new Wall(wall));
         Twin twin = new Twin(COMPOSITION);
         twin.tables(scene.tables().floats());
         Vec forward = CAMERA.placement().turn().apply(Vec.Z);
@@ -216,7 +216,7 @@ class WorldPipelineTest {
         WorldTables empty = WorldTables.of(COMPOSITION).environment(new Environment(
                 SkyStyleLayout.use("sky", SkyStyle.even(Color.rgb(0.2f, 0.5f, 1))), List.of(), List.of())).build();
         Pictures.Picture picture = Pictures.draw(8, 8,
-                WorldPipeline.standard(SHADERS, empty, i -> 0).technique());
+                new WorldPipeline(SHADERS, empty, i -> 0).standard().technique());
         for (int k = 0; k < 64; k++) {
             assertEquals(0.2, picture.linear(k % 8, k / 8, 0), 0.004);
             assertEquals(0.5, picture.linear(k % 8, k / 8, 1), 0.004);
@@ -327,7 +327,7 @@ class WorldPipelineTest {
     void thePictureInPassesIsTheOneShadersPicture() {
         WorldTables tables = lit(true);
         Pictures.Picture whole = Pictures.draw(W, H, new InOneShader(LIT, LENS, March.DEFAULT, tables, numbers(CAMERA)));
-        Pictures.Picture passes = Pictures.draw(W, H, WorldPipeline.standard(LIT_SHADERS, tables, numbers(CAMERA)).technique());
+        Pictures.Picture passes = Pictures.draw(W, H, new WorldPipeline(LIT_SHADERS, tables, numbers(CAMERA)).standard().technique());
         unlike("in passes", passes, whole, 5e-4);
     }
 
@@ -335,9 +335,9 @@ class WorldPipelineTest {
     @Test
     void withoutItsAirAPictureHasNone() {
         Pictures.Picture none = Pictures.draw(W, H,
-                WorldPipeline.standard(LIT_SHADERS, lit(false), numbers(CAMERA)).technique());
+                new WorldPipeline(LIT_SHADERS, lit(false), numbers(CAMERA)).standard().technique());
         Pictures.Picture without = Pictures.draw(W, H,
-                WorldPipeline.standard(LIT_SHADERS, lit(true), numbers(CAMERA)).without("air").technique());
+                new WorldPipeline(LIT_SHADERS, lit(true), numbers(CAMERA)).standard().without("air").technique());
         unlike("without air", without, none, 0);
     }
 

@@ -6,6 +6,7 @@ they collide with is the CPU twin of what is drawn: the same function over the s
 ```bash
 mvn install                                   # in the parent, once
 cd vexelray-game-demo && mvn exec:exec
+mvn exec:exec "-Dapp.jvmArgs=-Dlook=outline,night"     # drawn another way: half-sky, outline, night, or some of them
 ```
 
 | Does | |

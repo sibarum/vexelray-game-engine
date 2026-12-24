@@ -13,23 +13,23 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Techniques drawn into a target nobody presents, and read back. */
-final class Pictures {
+public final class Pictures {
 
     private Pictures() {
     }
 
     /** A picture's bytes, RGBA by rows from the top, as a target holds them. */
-    record Picture(int width, int height, byte[] rgba) {
+    public record Picture(int width, int height, byte[] rgba) {
 
         /** A channel of a pixel as linear light. */
-        double linear(int x, int y, int channel) {
+        public double linear(int x, int y, int channel) {
             double c = (rgba[(y * width + x) * 4 + channel] & 0xFF) / 255.0;
             return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
         }
     }
 
     /** Draws a frame of {@code techniques}, over black, sharing a depth buffer. Skipped where there is no Vulkan. */
-    static Picture draw(int width, int height, RenderTechnique... techniques) {
+    public static Picture draw(int width, int height, RenderTechnique... techniques) {
         Picture[] drawn = new Picture[1];
         onADevice(device -> {
             try (SampledColorTarget target = new SampledColorTarget(device, width, height, true);

@@ -251,6 +251,14 @@ public final class WorldComposition {
     public record Functions(Function distanceAt, Function fieldAt, Function shellAt, Function normalAt,
                             Function fieldNormalAt, Function shade, Function skyAt, Function air, Function display,
                             Map<Question, Function> asked, List<Function> all) {
+
+        /** The world for code that is no answer of its own but asks it things, which may also declare {@code more}, by its name. */
+        public Space space(List<Function> more) {
+            List<Function> given = new ArrayList<>(all.stream().filter(f -> Space.NAMES.contains(f.name()) || f.name().equals("litAt"))
+                    .toList());
+            given.addAll(more);
+            return new Space(given);
+        }
     }
 
     /** The functions reading {@link #TABLES}. */

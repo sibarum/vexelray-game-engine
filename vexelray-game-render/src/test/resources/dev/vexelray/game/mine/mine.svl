@@ -1,0 +1,12 @@
+// A game's own stages, for a test.
+
+extern fn objectOf(seen: vec4) -> i32;
+
+/* Whether what is seen here is not what is seen to the right. */
+fn parted(here: vec4, right: vec4) -> bool {
+    return objectOf(here) != objectOf(right);
+}
+
+fn swapped(light: vec4) -> vec4 {
+    return vec4(light.z, light.x, light.y, 1);
+}

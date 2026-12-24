@@ -1,6 +1,6 @@
 # The render pipeline
 
-Status: **steps 1 to 3 of 4 built** (2026-12-23). It details [architecture.md](architecture.md), *A graphics pipeline the game
+Status: **built**, all four steps (2026-12-23). It details [architecture.md](architecture.md), *A graphics pipeline the game
 can replace*. The ask, the author's: the whole render pipeline modular, and its architecture in place before anything is
 made fast.
 
@@ -36,10 +36,11 @@ door a game's do not.
 A pass has a name, what it reads, what it writes and what it draws.
 
 ```java
-WorldPipeline.standard(shaders, tables, camera)          // march, shells, light, air, display
-        .before("light", new SkyPass())                  // writes SKY, at half the size, which light reads if it is there
-        .replace("display", new NightVision())
-        .after("light", new Outline())                   // a game's own
+WorldPipeline world = new WorldPipeline(shaders, tables, camera);
+world.standard()                                         // march, shells, light, air, display
+        .before("light", world.pass(HALF_SKY))           // answers the sky, at half the size, so that light need not ask
+        .replace("display", world.pass(NIGHT))
+        .after("light", world.pass(OUTLINE))             // stages of the game's own
         .technique();                                    // what any host draws
 ```
 
@@ -131,10 +132,20 @@ Each step leaves the demo's picture as it is, and a test says so. None is for sp
 3. **The questions as roles** (built). The three roles, the engine's answers to them, and `Question`: a function that answers each by
    itself, for a pass that does so ahead, and a `shade` that is handed the answers (`WorldComposition.functions(tables, given)`).
    In the demo's five views 2 pixels of 3,100,000 changed, by one level. `AnswersTest` has a game's own answers, nobody's, and
-   answers handed in, which light a surface as those asked in line do. No pass hands any in yet: the engine's `light` asks in line,
-   and reading a picture there if there is one is for step 4 to add.
-4. **The proof.** Three changes made as a game would make them, without touching the engine: the sky's cones in a pass at half the
-   pixels, an outline from `SEEN`, and another `display`. If one needs a change below, the design was wrong there.
+   answers handed in, which light a surface as those asked in line do. 4. **The proof** (built). Three changes made as a game makes them, in the demo (`Looks`, `-Dlook=half-sky,outline,night`): the
+   sky's cones in a pass at half the size, an outline from `SEEN`, and another `display`. They did need changes below, so the
+   design had been wrong there, in one place: **a game could write a pass, but not one over a world**. The tables, a pixel's ray
+   and the frame's numbers were the engine's alone, its shaders could not be compiled with the engine's, and `light` could not
+   be handed an answer. What was opened:
+   - `WorldStage`, a pass over the whole picture: a name, what it reads and writes, and its code for a `Pixel`, which has the
+     ray, the pictures and the world, and calls into the game's own `.svl`. A game gives its stages to its `WorldShaders`,
+     which compiles them, and `WorldPipeline.pass` puts one in a pipeline.
+   - **A stage that draws `WorldPipeline.answer(question)`** answers it for `light`, at any size. One smaller than the frame is
+     taken back by those of the four texels around that saw the same surface, and where none did it is asked in line
+     (`nearby.svl`), so no edge has a halo.
+
+   The engine's own picture and its time are as they were, to the byte. An answer at the frame's size gives the light in line to a
+   level. The half-size sky keeps all but 1 or 2 percent of the demo's pixels within 8 levels, and softens its finest creases.
 
 After it, each a pass or an answer and not a rewrite: meshes with textures, glass, bloom, edges smoothed over frames (a kept picture
 and motion), shadow maps, a pass that culls.
@@ -156,6 +167,10 @@ and motion), shadow maps, a pass that culls.
   | the gem filling the view | 32.4 | 31.1 | 20.2 | 15.9 | 9.7 |
   | from afar | 8.6 | 7.7 | 5.6 | 8.5 | 4.5 |
 
+- **The sky at half the size** takes these frames from 22.8 to 18.7 ms at the door, 24 to 19 by the ball, 36.5 to 31.5 a way off the
+  gem, 32.5 to 27.5 with it filling the view, and 8.8 to 7.8 from afar. It is not the demo's own picture. What is seen in mirrors still
+  asks in line.
+- **Shaders multiply**: `light` is compiled with and without each answer some stage draws, so up to eight of it.
 - **The choice itself** costs 2 to 6 percent: step 3 made these frames 0.6 to 1.5 ms longer, but not the one from afar, and why is not known (docs/TODO.md).
 - **Some work twice**: the light pass asks for the material's traps again at the point it is given, one question a pixel against the
   hundred or so of its march and its rays.

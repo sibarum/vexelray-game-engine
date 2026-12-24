@@ -29,6 +29,9 @@ import java.util.Set;
  */
 public final class Space {
 
+    /** The names of what there is to ask, but for {@code litAt}. */
+    static final Set<String> NAMES = Set.of("table", "distanceAt", "shellAt", "beyondAt", "ballAround", "skyAt");
+
     private record File(Class<?> owner, String name) {
     }
 
@@ -36,6 +39,7 @@ public final class Space {
     private final List<Function> given;
     private final Map<File, Unit> loaded = new LinkedHashMap<>();
 
+    /** One that gives {@code given}, by their names. */
     Space(List<Function> given) {
         this(null, given);
     }
@@ -56,8 +60,8 @@ public final class Space {
         return new Expr.Call(unit.function(function), List.of(arguments));
     }
 
-    /** Every function of the files called into, for a module. */
-    List<Function> functions() {
+    /** Every function of the files called into, and what they were given, for a module that has the world's as well. */
+    public List<Function> functions() {
         Set<Function> all = new LinkedHashSet<>();
         loaded.values().forEach(u -> all.addAll(u.functions()));
         return new ArrayList<>(all);

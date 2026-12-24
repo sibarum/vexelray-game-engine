@@ -165,7 +165,7 @@ final class Sponge {
         public Shaders() {
             // In the shells, half of what the gem's estimate says: twice as fast as what is proved of it, and nearer the truth in
             // as many steps.
-            super(COMPOSITION, LENS, March.DEFAULT, new March(192, 5e-4, 0.5));
+            super(COMPOSITION, LENS, March.DEFAULT, new March(192, 5e-4, 0.5), Looks.ALL);
         }
     }
 }

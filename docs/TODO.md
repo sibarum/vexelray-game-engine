@@ -141,9 +141,10 @@ Known gaps. An entry is deleted when it is done, not ticked. The order of work i
 - [ ] **A technique's GPU time is not told in a game** (vexelray-engine-embedded, `DrawTimes`): it reports only once a compute
       context on the device has calibrated its clock, and a game with no compute has none. The step 4 timings were made
       offscreen by hand.
-- [ ] **A game's own pass has no help reading the world** (game-render). The tables, the ray of a pixel and the frame's numbers
-      (`WorldShared`, `WorldCode`) are the engine's own passes' alone. Step 4 of docs/pipeline.md writes passes as a game would, and
-      will say what to open.
+- [ ] **A stage has no numbers of its own** (game-render, `WorldStage`): how thick a line is or how bright a goggle is in its code, so a
+      change is another build. A few floats a frame, as a style's, would do.
+- [ ] **A pipeline is chosen once** (game-pane, `WorldPane`). The demo's `-Dlook` is read as it starts; a quality menu or a goggle put
+      on wants to change it while it runs (docs/pipeline.md, *Open*, 3).
 - [ ] **A build compiles a shader that is not valid** (supirvast, vexelray). `Ir.min` of two whole numbers is written as the float
       one, and nothing says so but spirv-val, which the tests run and `CompileShadersMojo` does not. This driver drew it all the same.
 - [ ] **Nothing has checked the passes' synchronisation but the picture** (game-render, vexelray). Vulkan's validation layer is not
